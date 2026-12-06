@@ -1,0 +1,46 @@
+package com.zinzinc.borderwarp;
+
+import com.zinzinc.borderwarp.network.TopologyPayload;
+import com.zinzinc.borderwarp.world.WrapBounds;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+/** Immutable per-session snapshots: client and integrated server must never share configuration state. */
+public final class Topology {
+    public record Settings(@Nullable WrapBounds bounds, Set<ResourceLocation> dimensions) {
+        public static final Settings DISABLED = new Settings(null, Set.of());
+        public Settings { dimensions = Set.copyOf(dimensions); }
+        public boolean applies(ResourceLocation dimension) { return bounds != null && dimensions.contains(dimension); }
+    }
+
+    private static volatile Settings server = Settings.DISABLED;
+    private static volatile Settings client = Settings.DISABLED;
+
+    @Nullable
+    public static WrapBounds bounds(Level level) {
+        Settings settings = level.isClientSide ? client : server;
+        return settings.applies(level.dimension().location()) ? settings.bounds() : null;
+    }
+
+    public static Settings server() { return server; }
+    public static void setServer(Settings settings) { server = settings; }
+    public static void acceptClient(TopologyPayload payload) { client = payload.settings(); }
+    public static void clearClient() { client = Settings.DISABLED; }
+
+    public static BlockPos canonical(Level level, BlockPos pos) {
+        WrapBounds bounds = bounds(level);
+        if (bounds == null || bounds.contains(pos.getX(), pos.getZ())) return pos;
+        return new BlockPos(bounds.blockX(pos.getX()), pos.getY(), bounds.blockZ(pos.getZ()));
+    }
+
+    public static Vec3 nearest(Level level, Vec3 position, Vec3 reference) {
+        WrapBounds bounds = bounds(level);
+        return bounds == null ? position : new Vec3(bounds.nearestX(position.x, reference.x), position.y, bounds.nearestZ(position.z, reference.z));
+    }
+
+    private Topology() {}
+}

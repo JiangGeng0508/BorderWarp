@@ -1,0 +1,101 @@
+package com.zinzinc.borderwarp.test;
+
+import com.zinzinc.borderwarp.BorderWarp;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.client.tutorial.TutorialSteps;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import com.zinzinc.borderwarp.Topology;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+
+@EventBusSubscriber(modid = "borderwarp", value = Dist.CLIENT)
+public final class ClientSmokeTest {
+    private static int phase, ticks;
+    private static boolean creating;
+    @SubscribeEvent
+    public static void tick(ClientTickEvent.Post event) {
+        if (!Boolean.getBoolean("borderwarp.smokeTest")) return;
+        var minecraft = Minecraft.getInstance();
+        if (!creating && (minecraft.screen instanceof TitleScreen || minecraft.screen instanceof AccessibilityOnboardingScreen)) {
+            creating = true;
+            minecraft.options.pauseOnLostFocus = false;
+            minecraft.getTutorial().setStep(TutorialSteps.NONE);
+            minecraft.createWorldOpenFlows().createFreshLevel("BorderWarp-Smoke-" + System.currentTimeMillis(),
+                    new LevelSettings("BorderWarp Smoke", GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
+                            new GameRules(), WorldDataConfiguration.DEFAULT), new WorldOptions(42, false, false),
+                    WorldPresets::createNormalWorldDimensions, new TitleScreen());
+            return;
+        }
+        if (minecraft.level == null || minecraft.player == null || minecraft.gameMode == null) return;
+        if (minecraft.screen != null) return;
+        if (phase == 0 && Topology.bounds(minecraft.level) != null
+                && minecraft.level.getBlockState(new BlockPos(128, 150, 0)).is(Blocks.LIME_CONCRETE)) {
+            if (!Topology.bounds(minecraft.level).equals(new com.zinzinc.borderwarp.world.WrapBounds(-128, 128, -128, 128)))
+                throw new AssertionError("Client did not receive the server topology");
+            phase = 1; ticks = 0;
+            BorderWarp.LOGGER.info("SMOKE CLIENT PASS: opposite terrain arrived as an image beyond X=128");
+        } else if (phase == 1) {
+            if (++ticks % 100 == 0) {
+                Screenshot.grab(minecraft.gameDirectory, "before-crossing-" + ticks + ".png", minecraft.getMainRenderTarget(), message -> {});
+                BorderWarp.LOGGER.info("SMOKE diagnostic tick={} player={} camera={} floor={} front={}", ticks,
+                        minecraft.player.position(), minecraft.gameRenderer.getMainCamera().getPosition(),
+                        minecraft.level.getBlockState(new BlockPos(128,150,0)), minecraft.level.getBlockState(new BlockPos(128,152,0)));
+            }
+            if (ticks == 300) Screenshot.grab(minecraft.gameDirectory, "before-crossing.png", minecraft.getMainRenderTarget(), message -> {});
+            if (ticks > 400) {
+                minecraft.gameMode.startDestroyBlock(new BlockPos(128, 151, 0), Direction.WEST);
+                phase = 2; ticks = 0;
+            }
+        } else if (phase == 2 && ++ticks > 80) {
+            minecraft.options.keyUp.setDown(true);
+            phase = 3; ticks = 0;
+        } else if (phase == 3) {
+            if (minecraft.player.getX() < -120) {
+                minecraft.options.keyUp.setDown(false);
+                BorderWarp.LOGGER.info("SMOKE CLIENT PASS: normal movement crossed the seam; client position {}", minecraft.player.position());
+                phase = 4; ticks = 0;
+            } else if (++ticks > 400) {
+                minecraft.options.keyUp.setDown(false);
+                BorderWarp.LOGGER.error("SMOKE CLIENT FAIL: movement did not cross within 400 ticks");
+                phase = 4; ticks = 0;
+            }
+        } else if (phase == 4) {
+            if (++ticks == 40) Screenshot.grab(minecraft.gameDirectory, "after-crossing.png", minecraft.getMainRenderTarget(), message -> {});
+            if (ticks > 120 && minecraft.player.isPassenger() && minecraft.player.getX() > 120) {
+                minecraft.options.keyUp.setDown(true);
+                phase = 5; ticks = 0;
+            } else if (ticks > 400) {
+                BorderWarp.LOGGER.error("SMOKE CLIENT FAIL: boat fixture not ready");
+                minecraft.stop();
+            }
+        } else if (phase == 5) {
+            if (minecraft.player.getX() < -120) {
+                minecraft.options.keyUp.setDown(false);
+                BorderWarp.LOGGER.info("SMOKE CLIENT {}: controlled boat crossed with passenger attached={}",
+                        minecraft.player.isPassenger() ? "PASS" : "FAIL", minecraft.player.isPassenger());
+                phase = 6; ticks = 0;
+            } else if (++ticks > 400) {
+                minecraft.options.keyUp.setDown(false);
+                BorderWarp.LOGGER.error("SMOKE CLIENT FAIL: controlled boat did not cross");
+                phase = 6; ticks = 0;
+            }
+        } else if (phase == 6) {
+            if (++ticks == 40) Screenshot.grab(minecraft.gameDirectory, "boat-crossing.png", minecraft.getMainRenderTarget(), message -> {});
+            if (ticks > 100) minecraft.stop();
+        }
+    }
+}

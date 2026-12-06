@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.zinzinc.borderwarp.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ChunkPacketAccessor",
+    "LevelMixin",
+    "LevelAccessorMixin",
+    "PlayerChunkSenderMixin",
+    "ServerChunkCacheMixin",
+    "InteractionMixin",
+    "PlayerMixin",
+    "EntityDistanceMixin",
+    "ChunkMapMixin",
+    "TrackedEntityAccessor",
+    "TrackedEntityMixin"
+  ],
+  "client": [
+    "client.ClientPacketListenerMixin",
+    "client.ClientEntityMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

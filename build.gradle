@@ -27,6 +27,7 @@ sourceSets.main.resources {
 }
 
 repositories {
+    mavenCentral()
     // Add here additional repositories if required by some of the dependencies below.
 }
 
@@ -36,6 +37,15 @@ base {
 
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations.gametestImplementation.extendsFrom(configurations.implementation)
+configurations.gametestRuntimeOnly.extendsFrom(configurations.runtimeOnly)
 
 neoForge {
     // Specify the version of NeoForge to use.
@@ -54,6 +64,10 @@ neoForge {
     runs {
         client {
             client()
+            if (providers.gradleProperty('smokeTest').isPresent()) {
+                systemProperty 'borderwarp.smokeTest', 'true'
+                gameDirectory = project.layout.projectDirectory.dir('run-smoke-client')
+            }
             // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
@@ -69,6 +83,11 @@ neoForge {
         // The gametest system is also enabled by default for other run configs under the /test command.
         gameTestServer {
             type = "gameTestServer"
+            if (providers.gradleProperty('mixinDebug').isPresent()) {
+                systemProperty 'mixin.debug.export', 'true'
+            }
+            sourceSet = sourceSets.gametest
+            gameDirectory = project.layout.projectDirectory.dir('run-gametest')
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
@@ -93,7 +112,7 @@ neoForge {
             // Recommended logging level for the console
             // You can set various levels here.
             // Please read: https://stackoverflow.com/questions/2031163/when-to-use-the-different-log-levels
-            logLevel = org.slf4j.event.Level.DEBUG
+            logLevel = org.slf4j.event.Level.INFO
         }
     }
 
@@ -103,9 +122,13 @@ neoForge {
         // multi mod projects should define one per mod
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            if (providers.gradleProperty('withGameTests').isPresent() || providers.gradleProperty('smokeTest').isPresent()) {
+                sourceSet(sourceSets.gametest)
+            }
         }
     }
 }
+neoForge.addModdingDependenciesTo(sourceSets.gametest)
 
 // Sets up a dependency configuration called 'localRuntime'.
 // This configuration should be used instead of 'runtimeOnly' to declare
@@ -116,6 +139,8 @@ configurations {
 }
 
 dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
     // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"
@@ -137,6 +162,10 @@ dependencies {
     // For more info:
     // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
     // http://www.gradle.org/docs/current/userguide/dependency_management.html
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
 }
 
 // This block of code expands all declared replace properties in the specified resource targets.

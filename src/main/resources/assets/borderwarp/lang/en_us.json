@@ -1,13 +1,13 @@
 {
-  "itemGroup.borderwarp": "Example Mod Tab",
-  "block.borderwarp.example_block": "Example Block",
-  "item.borderwarp.example_item": "Example Item",
-
-  "borderwarp.configuration.title": "BorderWarp Configs",
-  "borderwarp.configuration.section.borderwarp.common.toml": "BorderWarp Configs",
-  "borderwarp.configuration.section.borderwarp.common.toml.title": "BorderWarp Configs",
-  "borderwarp.configuration.items": "Item List",
-  "borderwarp.configuration.logDirtBlock": "Log Dirt Block",
-  "borderwarp.configuration.magicNumberIntroduction": "Magic Number Text",
-  "borderwarp.configuration.magicNumber": "Magic Number"
+  "borderwarp.configuration.title": "BorderWarp",
+  "borderwarp.configuration.section.borderwarp.server.toml": "World topology",
+  "borderwarp.configuration.section.borderwarp.server.toml.title": "World topology",
+  "borderwarp.configuration.enabled": "Enable world wrapping",
+  "borderwarp.configuration.dimensions": "Wrapped dimensions",
+  "borderwarp.configuration.minX": "Minimum X (inclusive)",
+  "borderwarp.configuration.maxX": "Maximum X (exclusive)",
+  "borderwarp.configuration.minZ": "Minimum Z (inclusive)",
+  "borderwarp.configuration.maxZ": "Maximum Z (exclusive)",
+  "borderwarp.configuration.chunksPerTick": "Mirror chunks per player per tick",
+  "borderwarp.configuration.refreshTicks": "Mirror refresh interval (ticks)"
 }

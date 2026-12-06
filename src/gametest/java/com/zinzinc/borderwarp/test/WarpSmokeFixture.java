@@ -1,0 +1,87 @@
+package com.zinzinc.borderwarp.test;
+
+import com.zinzinc.borderwarp.BorderWarp;
+import com.zinzinc.borderwarp.Topology;
+import com.zinzinc.borderwarp.world.WrapBounds;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/** Opt-in fixture for a disposable development world, excluded from the distributable jar. */
+@EventBusSubscriber(modid = "borderwarp")
+public final class WarpSmokeFixture {
+    private static ServerPlayer subject;
+    private static boolean broken, crossed, boatCrossed;
+    private static int boatDelay;
+    private static net.minecraft.world.entity.vehicle.Boat boat;
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void configure(ServerStartingEvent event) {
+        if (Boolean.getBoolean("borderwarp.smokeTest")) {
+            Topology.setServer(new Topology.Settings(new WrapBounds(-128, 128, -128, 128),
+                    Set.of(event.getServer().overworld().dimension().location())));
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void login(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!Boolean.getBoolean("borderwarp.smokeTest")) return;
+        subject = (ServerPlayer) event.getEntity();
+        var level = subject.serverLevel();
+        for (int x = 112; x < 144; x++) for (int z = -8; z <= 8; z++) {
+            for (int y = 151; y <= 156; y++) level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(new BlockPos(x, 150, z),
+                    (x < 128 ? Blocks.LIGHT_BLUE_CONCRETE : Blocks.LIME_CONCRETE).defaultBlockState(), 2);
+        }
+        level.setBlock(new BlockPos(-128, 151, 0), Blocks.GOLD_BLOCK.defaultBlockState(), 2);
+        level.setBlock(new BlockPos(-126, 151, 3), Blocks.CHEST.defaultBlockState(), 2);
+        for (int y = 151; y < 156; y++) level.setBlock(new BlockPos(-123, y, 5), Blocks.MAGENTA_CONCRETE.defaultBlockState(), 2);
+        var sheep = EntityType.SHEEP.create(level);
+        sheep.moveTo(-124, 151, -3);
+        sheep.setNoAi(true);
+        level.addFreshEntity(sheep);
+        subject.setGameMode(GameType.CREATIVE);
+        subject.teleportTo(level, 125.5, 151, 0.5, -90, 12);
+        BorderWarp.LOGGER.info("SMOKE fixture ready, seam at X=128 / X=-128");
+    }
+
+    @SubscribeEvent
+    public static void verify(ServerTickEvent.Post event) {
+        if (subject == null || subject.isRemoved()) return;
+        if (!broken && subject.level().getBlockState(new BlockPos(-128, 151, 0)).isAir()) {
+            broken = true;
+            BorderWarp.LOGGER.info("SMOKE SERVER PASS: interaction modified the canonical opposite-edge block");
+        }
+        if (!crossed && subject.getX() < -120) {
+            crossed = true;
+            BorderWarp.LOGGER.info("SMOKE SERVER PASS: movement wrapped to {} with velocity {}", subject.position(), subject.getDeltaMovement());
+        }
+        if (crossed && boat == null && ++boatDelay == 140) {
+            var level = subject.serverLevel();
+            for (int x = 112; x < 144; x++) for (int z = -2; z <= 2; z++) {
+                level.setBlock(new BlockPos(x, 150, z), Blocks.WATER.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(x, 149, z), Blocks.STONE.defaultBlockState(), 2);
+            }
+            boat = EntityType.BOAT.create(level);
+            boat.moveTo(125, 151, 0.5, -90, 0);
+            level.addFreshEntity(boat);
+            subject.teleportTo(level, 125, 151, 0.5, -90, 10);
+            subject.startRiding(boat, true);
+            BorderWarp.LOGGER.info("SMOKE boat ready");
+        }
+        if (boat != null && !boatCrossed && boat.getX() < -120) {
+            boatCrossed = true;
+            BorderWarp.LOGGER.info("SMOKE SERVER {}: boat crossed with passenger attached={}",
+                    subject.getVehicle() == boat ? "PASS" : "FAIL", subject.getVehicle() == boat);
+        }
+    }
+}

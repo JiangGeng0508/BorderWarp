@@ -1,25 +1,70 @@
+# BorderWarp
 
-Installation information
-=======
+Minecraft **1.21.1 / NeoForge 21.1.268 / Java 21** 的独立世界环绕 mod，无额外前置。当前是可运行的开发原型。
 
-This template repository can be directly cloned to get you started with a new
-mod. Simply create a new repository cloned from this one, by following the
-instructions provided by [GitHub](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-repository-from-a-template).
+X、Z 两个方向首尾相接，Y 保持不变：世界在拓扑上是二维环面，画面仍是平直的 Minecraft 世界。跨过东边回到西边，跨过南边回到北边，四个角也能同时环绕。边界外发送对侧真实区块的客户端映像，包含方块、群系、光照和方块实体，使用原版区块渲染。
 
-Once you have your clone, simply open the repository in the IDE of your choice. The usual recommendation for an IDE is either IntelliJ IDEA or Eclipse.
+## 安装与配置
 
-If at any point you are missing libraries in your IDE, or you've run into problems you can
-run `gradlew --refresh-dependencies` to refresh the local cache. `gradlew clean` to reset everything 
-{this does not affect your code} and then start the process again.
+客户端和服务端均须安装相同版本。单人游戏也可使用。将 `build/libs/borderwarp-1.0.0.jar` 放入 `mods`。
 
-Mapping Names:
-============
-By default, the MDK is configured to use the official mapping names from Mojang for methods and fields 
-in the Minecraft codebase. These names are covered by a specific license. All modders should be aware of this
-license. For the latest license text, refer to the mapping file itself, or the reference copy here:
-https://github.com/NeoForged/NeoForm/blob/main/Mojang.md
+首次启动世界后生成 `config/borderwarp-server.toml`。本项目使用的 NeoForge 版本还支持在 `<世界目录>/serverconfig/borderwarp-server.toml` 放置该文件，覆盖实例配置。单人世界目录是 `saves/<世界名>`；专用服务器默认是 `world`。客户端从服务器接收边界，不以本机配置决定拓扑。
 
-Additional Resources: 
-==========
-Community Documentation: https://docs.neoforged.net/  
-NeoForged Discord: https://discord.neoforged.net/
+```toml
+enabled = true
+dimensions = ["minecraft:overworld"]
+minX = -2048
+maxX = 2048
+minZ = -2048
+maxZ = 2048
+chunksPerTick = 8
+refreshTicks = 100
+```
+
+- 范围为 **最小值包含、最大值不包含**。默认实际区域为 `[-2048, 2048) × [-2048, 2048)`，长宽各 4096 方块。
+- 四个边界必须是 16 的倍数，每轴至少 256 方块，允许偏移中心及矩形区域。
+- `dimensions` 可加入其它原版或模组维度的完整 ID；未列出的维度保留正常行为。各启用维度使用同一组范围，不自动按下界比例缩放。
+- `enabled`、范围和维度列表在世界启动时固定，修改后须重启世界/服务器。配置不合法时启动失败并给出原因。
+- 修改范围会改变坐标之间的对应关系，不会搬迁已有建筑，也不会重新生成既有地形。
+- `chunksPerTick` 限制每名玩家每刻新请求的区块数及发送的完整映像数。每个维度最多同时等待 64 个新区块生成任务。
+- 方块更新会标记对应映像刷新；`refreshTicks` 另控制周期性完整快照，补充光照、群系、方块实体状态。映像多或网络慢时刷新可能排队。
+
+这里的边界独立于原版 `/worldborder`。原版边界应保持在环绕区域之外，否则其碰撞和伤害依然生效。
+
+## 实现与兼容性
+
+服务端只以真实区块作为游戏数据源；客户端映像不保存为另一份地形。服务端 `Level` 的方块读写、流体读取、方块实体访问、碰撞区块查询和标准计划刻转换到真实坐标。越界实体保留实例、UUID、朝向、速度和坠落距离，载具与乘客一起移动。基础挖掘/使用方块的网络请求在服务端进入交互逻辑前转换坐标，原有距离校验保留并改为环面距离。
+
+实体追踪使用最短环面距离，客户端将远端实体放到距离玩家最近的周期映像。跨界时用最多约 32 MiB 的区块包缓存预填新视野。客户端控制的载具通过额外平移包同步。内部采用事件、小范围 Mixin、原版区块包和原版渲染，不替换存档格式、区块生成器或整个世界渲染器。
+
+这还不是“所有系统都完整周期化”的正式版本，兼容性边界如下：
+
+- 保留原版/模组地形生成。两侧地形内容能正确接上显示，但高度、群系、结构不会自动变成周期噪声，接缝可能出现断崖。
+- 异步生成与原版网格重建仍有开销，首次靠近边界和跨界可能短暂补块，尚未做到逐帧无停顿。映像快照刷新也有带宽成本。
+- 尚未重写跨缝 AI 寻路、实体空间查询、实体间碰撞、近距离拾取、投射物命中、爆炸以及红石/活塞的所有位置算法。标准距离查询和计划刻已处理，不代表这些系统已完整验证。
+- 一个实体只显示距离玩家最近的周期映像；视距超过世界半宽时，地形可以重复，实体不会在多个映像中同时出现。
+- 任意模组直接访问 `ServerChunkCache`、保存绝对坐标、使用自定义交互包、特殊方块实体同步或辅助光照时，可能需要适配。地图、领地、传送及跨维度系统也需要逐项验证。
+- 尚未验证 Sodium/Embeddium、Iris、光影和具体整合包；没有声明对这些组合的兼容保证。远端声音、粒子等效果尚未完整映射。
+- 边界外仍可能因原版视距、生成邻域或第三方请求生成普通区块；它们不是映像存档副本，玩家通常不会在其中停留。
+
+供其它模组适配的入口是 `Topology.bounds(level)`、`Topology.canonical(level, pos)` 和 `Topology.nearest(level, position, reference)`。
+
+## 构建与验证
+
+```powershell
+.\gradlew.bat build
+.\gradlew.bat runGameTestServer -PwithGameTests
+.\gradlew.bat runClient
+```
+
+`build` 运行纯坐标测试；`runGameTestServer -PwithGameTests` 在真实服务端验证跨界读写、方块实体坐标、计划刻、乘客状态、交互距离和网络包。测试代码及测试结构位于单独的 `gametest` source set，不进入发布 jar。GameTest 默认在随机世界坐标生成结构，因此测试仅在同步断言期间启用各自的局部拓扑。
+
+可重现的客户端烟雾测试：
+
+```powershell
+.\gradlew.bat runClient -PsmokeTest
+```
+
+此模式使用独立的 `run-smoke-client` 目录，自动新建一次性测试世界，设置 `[-128,128)` 范围、彩色跨缝平台、箱子和羊，测试对侧区块接收、跨缝挖掘、行走以及乘船，并保存 `screenshots/before-crossing.png`、`after-crossing.png`、`boat-crossing.png`。日志中的 `SMOKE ... PASS/FAIL` 分别记录服务端和客户端结果。此模式只用于开发，不会在正常启动或发布 jar 中运行。
+
+手工验收还应覆盖 X/Z 正负方向、四角、鞘翅、高速投射物、乘客树、重登、切换维度、多客户端、范围变更以及目标整合包。
