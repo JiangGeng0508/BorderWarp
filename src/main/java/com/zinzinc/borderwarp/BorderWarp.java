@@ -3,6 +3,7 @@ package com.zinzinc.borderwarp;
 import com.mojang.logging.LogUtils;
 import com.zinzinc.borderwarp.network.TopologyPayload;
 import com.zinzinc.borderwarp.network.VehicleWarpPayload;
+import com.zinzinc.borderwarp.network.WrapPayload;
 import com.zinzinc.borderwarp.world.WarpServer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -24,9 +25,11 @@ public final class BorderWarp {
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(TopologyPayload.TYPE, TopologyPayload.CODEC,
+        event.registrar("2").playToClient(TopologyPayload.TYPE, TopologyPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> Topology.acceptClient(payload)));
-        event.registrar("1").playToClient(VehicleWarpPayload.TYPE, VehicleWarpPayload.CODEC,
+        event.registrar("2").playToClient(VehicleWarpPayload.TYPE, VehicleWarpPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> VehicleWarpPayload.clientHandler.accept(payload)));
+        event.registrar("2").playToClient(WrapPayload.TYPE, WrapPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> WrapPayload.clientHandler.accept(payload)));
     }
 }

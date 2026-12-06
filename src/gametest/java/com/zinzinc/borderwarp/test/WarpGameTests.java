@@ -4,6 +4,7 @@ import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.mixin.ChunkPacketAccessor;
 import com.zinzinc.borderwarp.network.TopologyPayload;
 import com.zinzinc.borderwarp.network.VehicleWarpPayload;
+import com.zinzinc.borderwarp.network.WrapPayload;
 import com.zinzinc.borderwarp.world.WarpServer;
 import com.zinzinc.borderwarp.world.WrapBounds;
 import io.netty.buffer.Unpooled;
@@ -137,6 +138,10 @@ public final class WarpGameTests {
                 var vehicle = new VehicleWarpPayload(42, -bounds.width(), bounds.depth());
                 VehicleWarpPayload.CODEC.encode(buffer, vehicle);
                 helper.assertTrue(VehicleWarpPayload.CODEC.decode(buffer).equals(vehicle), "Controlled vehicle translation must survive transport");
+                buffer.clear();
+                var wrap = new WrapPayload(-bounds.width(), bounds.depth());
+                WrapPayload.CODEC.encode(buffer, wrap);
+                helper.assertTrue(WrapPayload.CODEC.decode(buffer).equals(wrap), "Seam translation must survive transport");
                 buffer.clear();
                 var chunk = level.getChunk(bounds.minX() >> 4, bounds.minZ() >> 4);
                 var packet = new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null);

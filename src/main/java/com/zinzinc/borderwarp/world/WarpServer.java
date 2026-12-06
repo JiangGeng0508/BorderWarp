@@ -5,6 +5,7 @@ import com.zinzinc.borderwarp.Config;
 import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.network.TopologyPayload;
 import com.zinzinc.borderwarp.network.VehicleWarpPayload;
+import com.zinzinc.borderwarp.network.WrapPayload;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.resources.ResourceLocation;
@@ -83,8 +84,9 @@ public final class WarpServer {
             var velocity = entity.getDeltaMovement();
             float fallDistance = entity.fallDistance;
             if (entity instanceof ServerPlayer player) {
+                PacketDistributor.sendToPlayer(player, new WrapPayload((int) dx, (int) dz));
                 player.connection.teleport(entity.getX() + dx, entity.getY(), entity.getZ() + dz,
-                        entity.getYRot(), entity.getXRot(), RelativeMovement.ALL);
+                        entity.getYRot(), entity.getXRot(), RelativeMovement.ROTATION);
                 player.connection.resetPosition();
             } else {
                 entity.moveTo(entity.getX() + dx, entity.getY(), entity.getZ() + dz, entity.getYRot(), entity.getXRot());

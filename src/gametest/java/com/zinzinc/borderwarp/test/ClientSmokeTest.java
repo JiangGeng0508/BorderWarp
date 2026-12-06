@@ -55,8 +55,8 @@ public final class ClientSmokeTest {
                         minecraft.player.position(), minecraft.gameRenderer.getMainCamera().getPosition(),
                         minecraft.level.getBlockState(new BlockPos(128,150,0)), minecraft.level.getBlockState(new BlockPos(128,152,0)));
             }
-            if (ticks == 300) Screenshot.grab(minecraft.gameDirectory, "before-crossing.png", minecraft.getMainRenderTarget(), message -> {});
-            if (ticks > 400) {
+            if (ticks == 100) Screenshot.grab(minecraft.gameDirectory, "before-crossing.png", minecraft.getMainRenderTarget(), message -> {});
+            if (ticks > 120) {
                 minecraft.gameMode.startDestroyBlock(new BlockPos(128, 151, 0), Direction.WEST);
                 phase = 2; ticks = 0;
             }
@@ -95,7 +95,10 @@ public final class ClientSmokeTest {
             }
         } else if (phase == 6) {
             if (++ticks == 40) Screenshot.grab(minecraft.gameDirectory, "boat-crossing.png", minecraft.getMainRenderTarget(), message -> {});
-            if (ticks > 100) minecraft.stop();
+            if (ticks > 100) {
+                ClientSeamRegression.start();
+                phase = 7;
+            }
         }
     }
 }

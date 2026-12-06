@@ -18,7 +18,11 @@
   ],
   "client": [
     "client.ClientPacketListenerMixin",
-    "client.ClientEntityMixin"
+    "client.ClientEntityMixin",
+    "client.RenderSectionMixin",
+    "client.ViewAreaMixin",
+    "client.LevelRendererMixin",
+    "client.SectionOcclusionGraphAccessor"
   ],
   "injectors": { "defaultRequire": 1 }
 }

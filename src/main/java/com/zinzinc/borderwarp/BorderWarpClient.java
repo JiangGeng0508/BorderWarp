@@ -3,6 +3,7 @@ package com.zinzinc.borderwarp;
 import com.zinzinc.borderwarp.client.ClientChunkImages;
 import com.zinzinc.borderwarp.client.ClientImages;
 import com.zinzinc.borderwarp.network.VehicleWarpPayload;
+import com.zinzinc.borderwarp.network.WrapPayload;
 
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -18,6 +19,7 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 public final class BorderWarpClient {
     public BorderWarpClient(ModContainer container) {
         VehicleWarpPayload.clientHandler = ClientImages::shiftVehicle;
+        WrapPayload.clientHandler = ClientChunkImages::prepare;
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
     }
 
