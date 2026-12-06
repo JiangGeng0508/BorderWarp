@@ -46,6 +46,7 @@ public final class MirrorChunks {
     private static final class View {
         final ServerLevel level;
         final Map<Long, Sent> sent = new HashMap<>();
+        final Set<Long> retained = new HashSet<>();
         View(ServerLevel level) { this.level = level; }
     }
 
@@ -62,7 +63,42 @@ public final class MirrorChunks {
         if (view == null || bounds == null || view.level != player.level()) return false;
         int imageX = (int) Math.floor(bounds.nearestX(sourceX * 16.0 + 8, player.getX()) / 16);
         int imageZ = (int) Math.floor(bounds.nearestZ(sourceZ * 16.0 + 8, player.getZ()) / 16);
-        return view.sent.containsKey(ChunkPos.asLong(imageX, imageZ));
+        long image = ChunkPos.asLong(imageX, imageZ);
+        return view.sent.containsKey(image) || view.retained.contains(image);
+    }
+
+    /** Preserve the client's known chunks in the server's new coordinate frame. No chunk data moves. */
+    public static void rebase(ServerPlayer player, int dx, int dz) {
+        var bounds = Topology.bounds(player.level());
+        if (bounds == null) return;
+        View view = VIEWS.computeIfAbsent(player.getUUID(), ignored -> new View(player.serverLevel()));
+        var known = new HashMap<>(view.sent);
+        long now = player.level().getGameTime();
+        var sources = SOURCES.getOrDefault(player.serverLevel(), Map.of());
+        for (long key : view.retained) {
+            var source = sources.get(key);
+            known.putIfAbsent(key, new Sent(source == null ? 0 : source.revision, now));
+        }
+        player.getChunkTrackingView().forEach(pos -> {
+            if (bounds.containsChunk(pos.x, pos.z) && !player.connection.chunkSender.isPending(pos.toLong())) {
+                var source = sources.get(pos.toLong());
+                known.putIfAbsent(pos.toLong(), new Sent(source == null ? 0 : source.revision, now));
+            }
+        });
+        view.sent.clear();
+        view.retained.clear();
+        known.forEach((key, sent) -> {
+            var old = new ChunkPos(key);
+            int x = old.x + (dx >> 4), z = old.z + (dz >> 4);
+            long shifted = ChunkPos.asLong(x, z);
+            if (bounds.containsChunk(x, z)) view.retained.add(shifted);
+            else view.sent.put(shifted, sent);
+        });
+    }
+
+    public static boolean consumeRetained(ServerPlayer player, ChunkPos pos) {
+        View view = VIEWS.get(player.getUUID());
+        return view != null && view.level == player.level() && view.retained.remove(pos.toLong());
     }
 
     public static void tick(MinecraftServer server) {
@@ -81,6 +117,10 @@ public final class MirrorChunks {
             }
             int radius = Math.clamp(Math.min(server.getPlayerList().getViewDistance(), player.requestedViewDistance()), 2, 32);
             ChunkPos center = player.chunkPosition();
+            view.retained.removeIf(key -> {
+                var pos = new ChunkPos(key);
+                return !ChunkTrackingView.isWithinDistance(center.x, center.z, radius, pos.x, pos.z, true);
+            });
             var images = new ArrayList<ChunkPos>();
             for (int x = center.x - radius - 1; x <= center.x + radius + 1; x++) {
                 for (int z = center.z - radius - 1; z <= center.z + radius + 1; z++) {

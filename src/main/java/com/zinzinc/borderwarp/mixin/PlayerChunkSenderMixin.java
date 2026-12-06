@@ -1,6 +1,7 @@
 package com.zinzinc.borderwarp.mixin;
 
 import com.zinzinc.borderwarp.Topology;
+import com.zinzinc.borderwarp.world.MirrorChunks;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.PlayerChunkSender;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -15,6 +16,7 @@ public abstract class PlayerChunkSenderMixin {
     @Inject(method = "sendChunk", at = @At("HEAD"), cancellable = true)
     private static void borderwarp$hideOutside(ServerGamePacketListenerImpl connection, ServerLevel level, LevelChunk chunk, CallbackInfo ci) {
         var bounds = Topology.bounds(level);
-        if (bounds != null && !bounds.containsChunk(chunk.getPos().x, chunk.getPos().z)) ci.cancel();
+        if (bounds != null && (!bounds.containsChunk(chunk.getPos().x, chunk.getPos().z)
+                || MirrorChunks.consumeRetained(connection.player, chunk.getPos()))) ci.cancel();
     }
 }

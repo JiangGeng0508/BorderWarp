@@ -7,7 +7,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
-/** Locally controlled vehicles ignore vanilla entity teleports and need an explicit seam translation. */
+/** Sent after a vehicle wraps; clients refresh images while keeping locally simulated coordinates continuous. */
 public record VehicleWarpPayload(int rootId, double dx, double dz) implements CustomPacketPayload {
     public static final Type<VehicleWarpPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(BorderWarp.MODID, "vehicle_warp"));
     public static final StreamCodec<RegistryFriendlyByteBuf, VehicleWarpPayload> CODEC = StreamCodec.of(

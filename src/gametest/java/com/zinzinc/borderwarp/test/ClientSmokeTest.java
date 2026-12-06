@@ -43,6 +43,8 @@ public final class ClientSmokeTest {
         if (minecraft.level == null || minecraft.player == null || minecraft.gameMode == null) return;
         if (minecraft.screen != null) return;
         if (phase == 0 && Topology.bounds(minecraft.level) != null
+                && minecraft.level.getBlockState(new BlockPos(125, 150, 0)).is(Blocks.LIGHT_BLUE_CONCRETE)
+                && Math.abs(minecraft.player.getY() - 151) < 0.1
                 && minecraft.level.getBlockState(new BlockPos(128, 150, 0)).is(Blocks.LIME_CONCRETE)) {
             if (!Topology.bounds(minecraft.level).equals(new com.zinzinc.borderwarp.world.WrapBounds(-128, 128, -128, 128)))
                 throw new AssertionError("Client did not receive the server topology");
@@ -64,7 +66,7 @@ public final class ClientSmokeTest {
             minecraft.options.keyUp.setDown(true);
             phase = 3; ticks = 0;
         } else if (phase == 3) {
-            if (minecraft.player.getX() < -120) {
+            if (Topology.bounds(minecraft.level).wrapX(minecraft.player.getX()) < -120) {
                 minecraft.options.keyUp.setDown(false);
                 BorderWarp.LOGGER.info("SMOKE CLIENT PASS: normal movement crossed the seam; client position {}", minecraft.player.position());
                 phase = 4; ticks = 0;
@@ -75,7 +77,7 @@ public final class ClientSmokeTest {
             }
         } else if (phase == 4) {
             if (++ticks == 40) Screenshot.grab(minecraft.gameDirectory, "after-crossing.png", minecraft.getMainRenderTarget(), message -> {});
-            if (ticks > 120 && minecraft.player.isPassenger() && minecraft.player.getX() > 120) {
+            if (ticks > 240 && minecraft.player.isPassenger() && Topology.bounds(minecraft.level).wrapX(minecraft.player.getX()) > 120) {
                 minecraft.options.keyUp.setDown(true);
                 phase = 5; ticks = 0;
             } else if (ticks > 400) {
@@ -83,7 +85,7 @@ public final class ClientSmokeTest {
                 minecraft.stop();
             }
         } else if (phase == 5) {
-            if (minecraft.player.getX() < -120) {
+            if (Topology.bounds(minecraft.level).wrapX(minecraft.player.getX()) < -120) {
                 minecraft.options.keyUp.setDown(false);
                 BorderWarp.LOGGER.info("SMOKE CLIENT {}: controlled boat crossed with passenger attached={}",
                         minecraft.player.isPassenger() ? "PASS" : "FAIL", minecraft.player.isPassenger());

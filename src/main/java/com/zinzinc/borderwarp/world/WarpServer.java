@@ -84,6 +84,7 @@ public final class WarpServer {
             var velocity = entity.getDeltaMovement();
             float fallDistance = entity.fallDistance;
             if (entity instanceof ServerPlayer player) {
+                MirrorChunks.rebase(player, (int) dx, (int) dz);
                 PacketDistributor.sendToPlayer(player, new WrapPayload((int) dx, (int) dz));
                 player.connection.teleport(entity.getX() + dx, entity.getY(), entity.getZ() + dz,
                         entity.getYRot(), entity.getXRot(), RelativeMovement.ROTATION);

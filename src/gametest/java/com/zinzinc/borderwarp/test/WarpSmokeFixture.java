@@ -23,6 +23,10 @@ public final class WarpSmokeFixture {
     private static boolean broken, crossed, boatCrossed;
     private static int boatDelay;
     private static net.minecraft.world.entity.vehicle.Boat boat;
+    private static net.minecraft.world.entity.animal.Sheep walker;
+    public static volatile int walkerId = -1;
+    public static double walkerX = 128, walkerY = 151, walkerZ = 4;
+    public static int walkerAxisX = 1, walkerAxisZ;
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void configure(ServerStartingEvent event) {
@@ -49,6 +53,13 @@ public final class WarpSmokeFixture {
         sheep.moveTo(-124, 151, -3);
         sheep.setNoAi(true);
         level.addFreshEntity(sheep);
+        walker = EntityType.SHEEP.create(level);
+        walker.setNoAi(true);
+        walker.setNoGravity(true);
+        walker.setColor(net.minecraft.world.item.DyeColor.RED);
+        walker.moveTo(-127, 151, 4);
+        level.addFreshEntity(walker);
+        walkerId = walker.getId();
         subject.setGameMode(GameType.CREATIVE);
         subject.teleportTo(level, 125.5, 151, 0.5, -90, 12);
         BorderWarp.LOGGER.info("SMOKE fixture ready, seam at X=128 / X=-128");
@@ -57,6 +68,12 @@ public final class WarpSmokeFixture {
     @SubscribeEvent
     public static void verify(ServerTickEvent.Post event) {
         if (subject == null || subject.isRemoved()) return;
+        if (walker != null && !walker.isRemoved()) {
+            double phase = subject.level().getGameTime() * 0.12;
+            var bounds = Topology.bounds(subject.level());
+            walker.setPos(bounds.wrapX(walkerX + walkerAxisX * Math.sin(phase) * 3), walkerY,
+                    bounds.wrapZ(walkerZ + walkerAxisZ * Math.sin(phase + 0.7) * 3));
+        }
         if (!broken && subject.level().getBlockState(new BlockPos(-128, 151, 0)).isAir()) {
             broken = true;
             BorderWarp.LOGGER.info("SMOKE SERVER PASS: interaction modified the canonical opposite-edge block");

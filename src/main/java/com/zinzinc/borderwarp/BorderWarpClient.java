@@ -1,6 +1,6 @@
 package com.zinzinc.borderwarp;
 
-import com.zinzinc.borderwarp.client.ClientChunkImages;
+import com.zinzinc.borderwarp.client.ClientView;
 import com.zinzinc.borderwarp.client.ClientImages;
 import com.zinzinc.borderwarp.network.VehicleWarpPayload;
 import com.zinzinc.borderwarp.network.WrapPayload;
@@ -11,6 +11,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
@@ -19,13 +20,16 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 public final class BorderWarpClient {
     public BorderWarpClient(ModContainer container) {
         VehicleWarpPayload.clientHandler = ClientImages::shiftVehicle;
-        WrapPayload.clientHandler = ClientChunkImages::prepare;
+        WrapPayload.clientHandler = ClientView::prepare;
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
     }
 
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         Topology.clearClient();
-        ClientChunkImages.clear();
+        ClientView.clear();
     }
+
+    @SubscribeEvent
+    public static void tick(ClientTickEvent.Pre event) { ClientImages.updateImages(); }
 }

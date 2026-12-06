@@ -2,7 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.zinzinc.borderwarp.mixin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_25",
   "mixins": [
     "ChunkPacketAccessor",
     "LevelMixin",
@@ -18,11 +18,12 @@
   ],
   "client": [
     "client.ClientPacketListenerMixin",
-    "client.ClientEntityMixin",
-    "client.RenderSectionMixin",
-    "client.ViewAreaMixin",
-    "client.LevelRendererMixin",
-    "client.SectionOcclusionGraphAccessor"
+    "client.ClientWorldPacketMixin",
+    "client.ClientEffectPacketMixin",
+    "client.LivingEntityImageMixin",
+    "client.BoatImageMixin"
   ],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

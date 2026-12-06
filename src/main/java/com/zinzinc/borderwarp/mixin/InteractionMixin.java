@@ -2,6 +2,7 @@ package com.zinzinc.borderwarp.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.world.VehicleMovementAccess;
 import net.minecraft.world.entity.Entity;
@@ -30,6 +31,34 @@ public abstract class InteractionMixin implements VehicleMovementAccess {
         vehicleFirstGoodX = vehicleLastGoodX = vehicle.getX();
         vehicleFirstGoodY = vehicleLastGoodY = vehicle.getY();
         vehicleFirstGoodZ = vehicleLastGoodZ = vehicle.getZ();
+    }
+
+    @ModifyExpressionValue(method = "handleMovePlayer", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/network/protocol/game/ServerboundMovePlayerPacket;getX(D)D"))
+    private double borderwarp$movementX(double x) {
+        var bounds = Topology.bounds(player.level());
+        return bounds == null || !Double.isFinite(x) ? x : bounds.nearestX(x, player.getX());
+    }
+
+    @ModifyExpressionValue(method = "handleMovePlayer", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/network/protocol/game/ServerboundMovePlayerPacket;getZ(D)D"))
+    private double borderwarp$movementZ(double z) {
+        var bounds = Topology.bounds(player.level());
+        return bounds == null || !Double.isFinite(z) ? z : bounds.nearestZ(z, player.getZ());
+    }
+
+    @ModifyExpressionValue(method = "handleMoveVehicle", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/network/protocol/game/ServerboundMoveVehiclePacket;getX()D"))
+    private double borderwarp$vehicleX(double x) {
+        var bounds = Topology.bounds(player.level());
+        return bounds == null || !Double.isFinite(x) ? x : bounds.nearestX(x, player.getRootVehicle().getX());
+    }
+
+    @ModifyExpressionValue(method = "handleMoveVehicle", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/network/protocol/game/ServerboundMoveVehiclePacket;getZ()D"))
+    private double borderwarp$vehicleZ(double z) {
+        var bounds = Topology.bounds(player.level());
+        return bounds == null || !Double.isFinite(z) ? z : bounds.nearestZ(z, player.getRootVehicle().getZ());
     }
 
     @WrapOperation(method = "handlePlayerAction", at = @At(value = "INVOKE",
