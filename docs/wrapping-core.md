@@ -34,7 +34,7 @@ refreshTicks = 100
 
 `ServerMovementMixin` / `MovementFrames` 为玩家和载具移动包保留连续校验视图：包内比较使用同一坐标系，实体存储始终归一。一个包中多次试探位置写入只在提交时合并净跨界量；在更新区块订阅之前发出 `WrapPayload`，普通包保持原版速度检查。没有调用 `connection.teleport`，也不等待传送确认。
 
-客户端收到 `WrapPayload` 时仅更新 `ClientView` 偏移，本地玩家继续使用预测位置。`ClientPacketListenerMixin` 在 `handleMoveEntity/handleTeleportEntity` 的 `Entity.lerpTo` 调用处处理远端实体。相对移动包只有增量，直接对包内数值取模会破坏 `VecDeltaCodec`；必须在解码成绝对目标后选择玩家附近的最近映像。出生包、载具包、历史位置和插值目标使用已有对应转换。
+客户端收到 `WrapPayload` 时仅更新 `ClientView` 偏移，本地玩家继续使用预测位置。`ClientPacketListenerMixin` 在 `handleMoveEntity/handleTeleportEntity` 的 `Entity.lerpTo` 调用处处理远端实体。相对移动包只有增量，直接对包内数值取模会破坏 `VecDeltaCodec`；解码后将目标放进实体当前的连续坐标系，当前位置和历史位置不因收包而改变。每个 tick 再由 `ClientImages.updateImages` 按当前位置统一选择玩家附近的最近映像，同时平移历史位置与剩余插值目标。不能按网络目标提前切换映像，否则当前/目标位于最近映像切线两侧时会反复跳位，世界内部也能触发。出生包和载具包使用已有对应转换。
 
 `ServerChunkCacheMixin` 归一直接同步加载、立即查询、异步任务入口和 `hasChunk` 的坐标，防止第三方绕过 `Level` 查询得到另一份地形。`ChunkMapMixin.save` 拒绝边界外地形区块写盘。原版生成器仍需要邻域依赖，不能把生成图里的 holder 随意替换为远处真实区块；该部分保留临时生成，风险见下表。
 
@@ -146,18 +146,20 @@ Circumnavigate 的官方仓库 README 在本次核对的 `master` 提交 `b056a9
 
 ## 本次实际验证结果（2026-12-07）
 
-- `build` 通过，11 项 JUnit 测试通过。发布产物为 `build/libs/borderwarp-1.0.0.jar`。
+- `build` 通过，坐标和视图单元测试通过。发布产物为 `build/libs/borderwarp-1.0.0.jar`。
 - `runGameTestServer -PwithGameTests` 通过，16 项服务端集成测试全部通过。包括实际移动被对侧墙阻挡、移除墙后立即跨界、四边/四角半砖形状、寻路真实区块、方块实体、缓存与 future 身份、ProtoChunk/FULL 越界地形拒绝存盘、生成临时实体及故意绕过位置写入后的 Post 兜底。最后一项会刻意产生一条 fallback WARN。
 - 最终客户端运行验证了地形接收、跨缝挖掘、正常步行、乘船且不掉乘客，并确认步行跨界没有待确认传送状态。
-- 四边/四角与往返的 10 个定向案例均通过，跨界保留原区块，显示位置连续；本轮这些案例最大偏移处理耗时约 0.016 ms，最大帧间隔约 81 ms。这些只是本机该次运行的数据。
-- **整体客户端平滑回归未通过**：12 次跨界、1557 个生物采样中仍有 1 次 `MOB FAIL`，同一生物单次位置变化约 3.85 格；其身份未变。保留失败断言，未放宽真实跨缝阶段的阈值。需要继续分析包时序、客户端追赶 tick 与剩余插值步数，不能把实体完全无缝视觉列为已证明。
-- 最终服务端日志：`build/wrapping-final-validation.log`；客户端日志：`build/wrapping-client-verified.log`。没有运行多人长时间浸泡测试，也没有证明所有存储类型都不存在越界条目。
+- 四边/四角与往返的 10 个定向案例均通过，跨界保留原区块，显示位置连续；最终一轮共 12 次跨界、4765 个生物采样，`MOB` / `SEAM` 失败数为 0，最大生物帧间位移约 0.76 格。未放宽原有失败阈值；这些只是本机该次运行的数据。
+- 新增 `ClientEntityPacketRegression`：覆盖世界内部 X/Z 双向、多个周期显示坐标、位置与纯旋转包交错、跨缝绝对包后的相对解码，以及历史位置/插值目标平移。固定包序列在旧实现中先复现 256 格瞬移，修复后通过；不依赖随机网络时序来触发。
+- 最终 `build runClient -PsmokeTest` 正常保存退出并返回成功。前一轮退出保存阶段曾在 `ChunkMap.processUnloads` 长时间停留，需要结束一次性测试进程；该间歇现象未纳入本次修复，线程记录为 `build/entity-client-shutdown-threads.txt`。
+- 服务端日志：`build/entity-server-validation.log`；客户端日志：`build/entity-packet-before.log`、`build/entity-packet-after.log`、`build/entity-final-client.log`。没有运行多人长时间浸泡测试，也没有证明所有存储类型都不存在越界条目。
 
 ## 完整 Java 文件列表
 
 下面列出本框架依赖的全部 Java 文件，包含沿用的视图同步、交互和追踪代码。
 
 ```text
+src/gametest/java/com/zinzinc/borderwarp/test/ClientEntityPacketRegression.java
 src/gametest/java/com/zinzinc/borderwarp/test/ClientSeamRegression.java
 src/gametest/java/com/zinzinc/borderwarp/test/ClientSmokeTest.java
 src/gametest/java/com/zinzinc/borderwarp/test/WarpGameTests.java

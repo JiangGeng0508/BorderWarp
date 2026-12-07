@@ -13,6 +13,7 @@ import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -48,16 +49,13 @@ public abstract class ClientPacketListenerMixin {
     }
 
     // ClientboundMoveEntityPacket 是相对增量包，没有可直接取模的绝对 x/z。
-    // 在监听器解码成绝对 lerpTo 目标后，连同绝对位置包统一选取玩家附近的映像。
-    // TODO：客户端回归仍观测到一次生物帧间跳动（实体身份保持），需进一步记录包时序、
-    // 客户端追赶 tick 与剩余插值步数；不要直接平滑相对包增量，以免破坏位置编解码基准。
+    // 解码后只把目标放进实体当前的连续坐标系，保留原版编解码基准和插值进度。
+    // 映像切换统一由 updateImages 按当前位置处理；若按目标切换，目标和当前位置
+    // 位于玩家最近映像切线两侧时，收包与 tick 会反复把实体移到相反的周期。
     @WrapOperation(method = {"handleMoveEntity", "handleTeleportEntity"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;lerpTo(DDDFFI)V"))
     private void borderwarp$entityInterpolation(Entity entity, double x, double y, double z, float yaw, float pitch, int steps, Operation<Void> original) {
-        var image = ClientImages.nearest(entity, x, y, z);
-        var current = Topology.nearest(entity.level(), entity.position(), image);
-        double dx = current.x - entity.getX(), dz = current.z - entity.getZ();
-        if (Math.abs(dx) > 0.01 || Math.abs(dz) > 0.01) ClientImages.shift(entity, dx, dz);
+        var image = Topology.nearest(entity.level(), new Vec3(x, y, z), entity.position());
         original.call(entity, image.x, image.y, image.z, yaw, pitch, steps);
     }
 

@@ -5,6 +5,7 @@ import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.client.ClientView;
 import com.zinzinc.borderwarp.network.WrapPayload;
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -21,6 +22,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 /** Exercise real packets, continuous chunk identities, frame intervals, and a mob crossing both seams. */
 @EventBusSubscriber(modid = "borderwarp", value = Dist.CLIENT)
@@ -36,8 +38,18 @@ public final class ClientSeamRegression {
     private static long previousFrame, wrapNanos;
     private static int mobWarmupUntilTick;
     private static double maxWrapMs, maxGapMs, maxMobStep;
+    private static final ArrayDeque<String> MOB_TRACE = new ArrayDeque<>();
+    private static int previousMobTick;
     private static final Field VISIBLE = field("visibleSections");
 
+    @SubscribeEvent
+    public static void traceMob(EntityTickEvent.Post event) {
+        var mob = event.getEntity();
+        if (!Boolean.getBoolean("borderwarp.smokeTest") || !mob.level().isClientSide || mob.getId() != WarpSmokeFixture.walkerId) return;
+        if (MOB_TRACE.size() == 20) MOB_TRACE.removeFirst();
+        MOB_TRACE.addLast("tick=" + mob.tickCount + " pos=" + mob.position() + " target="
+                + new Vec3(mob.lerpTargetX(), mob.lerpTargetY(), mob.lerpTargetZ()) + " codec=" + mob.getPositionCodec().getBase());
+    }
     private static Field field(String name) {
         try {
             var field = LevelRenderer.class.getDeclaredField(name);
@@ -176,10 +188,12 @@ public final class ClientSeamRegression {
                 failures++;
                 BorderWarp.LOGGER.error("MOB FAIL: step={}, sameEntity={}, position={}, target=({}, {}), old=({}, {})",
                         step, mob == mobIdentity, mob.position(), mob.lerpTargetX(), mob.lerpTargetZ(), mob.xOld, mob.zOld);
+                BorderWarp.LOGGER.error("MOB TRACE: frameMs={}, ticks={} -> {}, previous={}, trace={}", gapMs, previousMobTick, mob.tickCount, previousMob, MOB_TRACE);
             }
             mobSamples++;
         }
         previousMob = mob.position(); mobIdentity = mob;
+        previousMobTick = mob.tickCount;
     }
 
     private static void finish(Minecraft minecraft) {
