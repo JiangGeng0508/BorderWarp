@@ -5,7 +5,6 @@ import com.zinzinc.borderwarp.mixin.ChunkPacketAccessor;
 import com.zinzinc.borderwarp.network.TopologyPayload;
 import com.zinzinc.borderwarp.network.VehicleWarpPayload;
 import com.zinzinc.borderwarp.network.WrapPayload;
-import com.zinzinc.borderwarp.world.WarpServer;
 import com.zinzinc.borderwarp.world.WrapBounds;
 import io.netty.buffer.Unpooled;
 import java.util.Set;
@@ -24,14 +23,14 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 
 @GameTestHolder("borderwarp")
 @PrefixGameTestTemplate(false)
 @EventBusSubscriber(modid = "borderwarp")
 public final class WarpGameTests {
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void isolateTestWorld(ServerStartingEvent event) {
+    public static void isolateTestWorld(ServerAboutToStartEvent event) {
         // Vanilla deliberately places test structures at random world coordinates.
         // Each test enables its own topology only during its synchronous assertions.
         if (Boolean.getBoolean("neoforge.gameTestServer")) Topology.setServer(Topology.Settings.DISABLED);
@@ -99,6 +98,10 @@ public final class WarpGameTests {
         withBounds(helper, bounds -> {
             var boat = EntityType.BOAT.create(helper.getLevel());
             var passenger = EntityType.ARMOR_STAND.create(helper.getLevel());
+            boat.moveTo(bounds.maxX() - 1, 160, bounds.maxZ() - 1);
+            passenger.moveTo(boat.position());
+            helper.getLevel().addFreshEntity(boat);
+            helper.getLevel().addFreshEntity(passenger);
             boat.moveTo(bounds.maxX() + 0.25, 160, bounds.maxZ() + 0.75);
             passenger.moveTo(boat.position());
             passenger.startRiding(boat, true);
@@ -106,7 +109,7 @@ public final class WarpGameTests {
             boat.setDeltaMovement(velocity);
             boat.fallDistance = 7;
             var id = boat.getUUID();
-            WarpServer.wrapEntity(boat);
+            // 主路径必须在位置写入时完成，无需等待 tick 末尾兜底。
             helper.assertTrue(boat.getX() == bounds.minX() + 0.25 && boat.getZ() == bounds.minZ() + 0.75, "Both axes must wrap together");
             helper.assertTrue(passenger.getVehicle() == boat && boat.getUUID().equals(id), "Riding tree and identity must survive");
             helper.assertTrue(boat.getDeltaMovement().equals(velocity) && boat.fallDistance == 7, "Velocity and fall damage must survive");

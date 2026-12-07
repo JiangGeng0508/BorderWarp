@@ -4,7 +4,6 @@ import com.zinzinc.borderwarp.BorderWarp;
 import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.client.ClientView;
 import com.zinzinc.borderwarp.network.WrapPayload;
-import com.zinzinc.borderwarp.world.WarpServer;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -35,6 +34,7 @@ public final class ClientSeamRegression {
     private static Vec3 previous, previousMob;
     private static Entity mobIdentity;
     private static long previousFrame, wrapNanos;
+    private static int mobWarmupUntilTick;
     private static double maxWrapMs, maxGapMs, maxMobStep;
     private static final Field VISIBLE = field("visibleSections");
 
@@ -85,16 +85,11 @@ public final class ClientSeamRegression {
         }
         if (!waiting && ++ticks >= 120) {
             waiting = true; ticks = 0;
-            var minecraft = Minecraft.getInstance();
-            var server = minecraft.getSingleplayerServer();
-            var id = minecraft.player.getUUID();
             int[] direction = DIRECTIONS[index];
-            server.execute(() -> {
-                var player = server.getPlayerList().getPlayer(id);
-                BorderWarp.LOGGER.info("SEAM trigger case={} server={} passenger={}", index, player.position(), player.isPassenger());
-                player.setPos(direction[0] * 128.5, player.getY(), direction[1] * 128.5);
-                WarpServer.wrapEntity(player);
-            });
+            // 在客户端预测一次真实位移；随后由原版移动包进入服务端主路径。
+            // 显示坐标可能已积累周期偏移，不能直接把客户端位置写成固定的 128.5。
+            client.player.setPos(client.player.getX() + direction[0] * 3, client.player.getY(),
+                    client.player.getZ() + direction[1] * 3);
         } else if (waiting && ++ticks > 400) throw new AssertionError("Seam timeout at case " + index);
     }
 
@@ -164,8 +159,12 @@ public final class ClientSeamRegression {
     }
 
     private static void checkMob(Minecraft minecraft, boolean placement, double gapMs) {
+        // 布置场景使用合法传送，附近实体可能正常卸载/重建。只在这类大位移后等待稳定。
+        // 真正跨缝时客户端位置连续，因此不会进入此等待，也不能掩盖跨缝实体身份变化。
+        if (placement) mobWarmupUntilTick = minecraft.player.tickCount + 40;
         Entity mob = minecraft.level.getEntity(WarpSmokeFixture.walkerId);
-        if (placement || mob == null || mob.distanceTo(minecraft.player) > 32 || (index >= 0 && ticks < 40 && !waiting && !cooling)) {
+        if (placement || minecraft.player.tickCount < mobWarmupUntilTick || mob == null
+                || mob.distanceTo(minecraft.player) > 32 || (index >= 0 && !waiting && !cooling)) {
             previousMob = null; mobIdentity = null; return;
         }
         if (previousMob != null) {

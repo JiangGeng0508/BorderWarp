@@ -51,10 +51,9 @@ neoForge {
     // Specify the version of NeoForge to use.
     version = project.neo_version
 
-    parchment {
-        mappingsVersion = project.parchment_mappings_version
-        minecraftVersion = project.parchment_minecraft_version
-    }
+    // 使用 Mojang official mappings；不叠加 Parchment。
+    // NeoForge 内置 Mixin / MixinExtras。运行时配置在 neoforge.mods.toml 的 [[mixins]]
+    // 声明 config="borderwarp.mixins.json"，不需要 ForgeGradle 的 mixin { add ... }。
 
     // This line is optional. Access Transformers are automatically detected
     // accessTransformers = project.files('src/main/resources/META-INF/accesstransformer.cfg')

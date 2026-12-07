@@ -19,17 +19,17 @@ public final class BorderWarp {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public BorderWarp(IEventBus modBus, ModContainer container) {
-        container.registerConfig(ModConfig.Type.SERVER, Config.SPEC);
+        container.registerConfig(ModConfig.Type.SERVER, BoundaryConfig.SPEC);
         modBus.addListener(BorderWarp::registerPayloads);
         NeoForge.EVENT_BUS.register(new WarpServer());
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("3").playToClient(TopologyPayload.TYPE, TopologyPayload.CODEC,
+        event.registrar("4").playToClient(TopologyPayload.TYPE, TopologyPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> Topology.acceptClient(payload)));
-        event.registrar("3").playToClient(VehicleWarpPayload.TYPE, VehicleWarpPayload.CODEC,
+        event.registrar("4").playToClient(VehicleWarpPayload.TYPE, VehicleWarpPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> VehicleWarpPayload.clientHandler.accept(payload)));
-        event.registrar("3").playToClient(WrapPayload.TYPE, WrapPayload.CODEC,
+        event.registrar("4").playToClient(WrapPayload.TYPE, WrapPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> WrapPayload.clientHandler.accept(payload)));
     }
 }

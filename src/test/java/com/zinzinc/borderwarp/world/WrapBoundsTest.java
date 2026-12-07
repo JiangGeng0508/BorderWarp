@@ -7,6 +7,21 @@ import static org.junit.jupiter.api.Assertions.*;
 class WrapBoundsTest {
     private final WrapBounds bounds = new WrapBounds(-2048, 2048, -1024, 3072);
 
+    @Test void defaultHalfSizeUsesNonPowerOfTwoPeriod() {
+        var defaults = new WrapBounds(-10000, 10000, -10000, 10000);
+        assertEquals(-10000, defaults.wrapX(10000));
+        assertEquals(9999.75, defaults.wrapX(-10000.25));
+        assertEquals(-9999.5, defaults.wrapX(10000.5 + 20000 * 400.0));
+        assertEquals(-625, defaults.chunkX(625));
+        assertEquals(624, defaults.chunkX(-626));
+        var random = new Random(10000);
+        for (int i = 0; i < 20000; i++) {
+            int x = random.nextInt();
+            assertEquals(defaults.blockX(x) >> 4, defaults.chunkX(x >> 4));
+            assertEquals(x & 15, defaults.blockX(x) & 15);
+        }
+    }
+
     @Test void halfOpenEdgesAndFractions() {
         assertEquals(-2048, bounds.wrapX(2048));
         assertEquals(2047.75, bounds.wrapX(-2048.25));

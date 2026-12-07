@@ -13,17 +13,19 @@ import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientPacketListener.class)
 public abstract class ClientPacketListenerMixin {
-    @Unique private Vec3 borderwarp$wrapVelocity;
+    @Inject(method = "handleMovePlayer", at = @At("TAIL"))
+    private void borderwarp$alignImagesAfterCorrection(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+        // 合法位置校正后立即对齐远端映像，避免等到下个客户端 tick 才切换周期。
+        ClientImages.updateImages();
+    }
+
 
     @Inject(method = "handleForgetLevelChunk", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/multiplayer/ClientChunkCache;drop(Lnet/minecraft/world/level/ChunkPos;)V"), cancellable = true)
@@ -45,23 +47,10 @@ public abstract class ClientPacketListenerMixin {
         return packet.getRelativeArguments().contains(RelativeMovement.Z) ? z : ClientView.offset().clientZ(z);
     }
 
-    @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/player/Player;setPos(DDD)V"))
-    private void borderwarp$rebaseChunks(Player player, double x, double y, double z, Operation<Void> original) {
-        boolean wrapped = ClientView.consumeWrap();
-        borderwarp$wrapVelocity = wrapped ? player.getDeltaMovement() : null;
-        original.call(player, x, y, z);
-    }
-
-    @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/player/Player;setDeltaMovement(DDD)V"))
-    private void borderwarp$preserveVelocity(Player player, double x, double y, double z, Operation<Void> original) {
-        var velocity = borderwarp$wrapVelocity;
-        borderwarp$wrapVelocity = null;
-        if (velocity == null) original.call(player, x, y, z);
-        else original.call(player, velocity.x, velocity.y, velocity.z);
-    }
-
+    // ClientboundMoveEntityPacket 是相对增量包，没有可直接取模的绝对 x/z。
+    // 在监听器解码成绝对 lerpTo 目标后，连同绝对位置包统一选取玩家附近的映像。
+    // TODO：客户端回归仍观测到一次生物帧间跳动（实体身份保持），需进一步记录包时序、
+    // 客户端追赶 tick 与剩余插值步数；不要直接平滑相对包增量，以免破坏位置编解码基准。
     @WrapOperation(method = {"handleMoveEntity", "handleTeleportEntity"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;lerpTo(DDDFFI)V"))
     private void borderwarp$entityInterpolation(Entity entity, double x, double y, double z, float yaw, float pitch, int steps, Operation<Void> original) {

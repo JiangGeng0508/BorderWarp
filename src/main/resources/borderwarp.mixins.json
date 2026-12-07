@@ -12,6 +12,12 @@
     "InteractionMixin",
     "PlayerMixin",
     "EntityDistanceMixin",
+    "EntityPositionMixin",
+    "ServerLevelMixin",
+    "ServerPlayerMixin",
+    "ServerMovementMixin",
+    "CollisionGetterMixin",
+    "PathNavigationRegionMixin",
     "ChunkMapMixin",
     "TrackedEntityAccessor",
     "TrackedEntityMixin"

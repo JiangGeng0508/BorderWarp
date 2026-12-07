@@ -1,23 +1,18 @@
 package com.zinzinc.borderwarp.world;
 
 import com.zinzinc.borderwarp.BorderWarp;
-import com.zinzinc.borderwarp.Config;
+import com.zinzinc.borderwarp.BoundaryConfig;
 import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.network.TopologyPayload;
-import com.zinzinc.borderwarp.network.VehicleWarpPayload;
-import com.zinzinc.borderwarp.network.WrapPayload;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.RelativeMovement;
-import net.minecraft.world.level.ChunkPos;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -25,12 +20,13 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class WarpServer {
     @SubscribeEvent
-    public void starting(ServerStartingEvent event) {
+    public void starting(ServerAboutToStartEvent event) {
         Topology.setServer(Topology.Settings.DISABLED);
-        if (!Config.ENABLED.get()) return;
+        if (!BoundaryConfig.ENABLE_CHUNK_WRAPPING.get()) return;
         // Fail startup on invalid topology rather than modifying an existing save under unintended bounds.
-        WrapBounds bounds = new WrapBounds(Config.MIN_X.get(), Config.MAX_X.get(), Config.MIN_Z.get(), Config.MAX_Z.get());
-        Set<ResourceLocation> dimensions = Config.DIMENSIONS.get().stream().map(ResourceLocation::parse).collect(Collectors.toSet());
+        int half = BoundaryConfig.BOUNDARY_HALF_SIZE.get();
+        WrapBounds bounds = new WrapBounds(-half, half, -half, half);
+        Set<ResourceLocation> dimensions = BoundaryConfig.DIMENSIONS.get().stream().map(ResourceLocation::parse).collect(Collectors.toSet());
         Topology.setServer(new Topology.Settings(bounds, dimensions));
         BorderWarp.LOGGER.info("BorderWarp active: X [{}, {}), Z [{}, {}), dimensions {}",
                 bounds.minX(), bounds.maxX(), bounds.minZ(), bounds.maxZ(), dimensions);
@@ -68,41 +64,30 @@ public final class WarpServer {
 
     @SubscribeEvent
     public void entityTick(EntityTickEvent.Post event) {
-        wrapEntity(event.getEntity());
+        Entity entity = event.getEntity();
+        if (!(entity.level() instanceof ServerLevel) || entity.isRemoved()) return;
+        WrapBounds bounds = Topology.bounds(entity.level());
+        if (bounds == null || bounds.contains(entity.getX(), entity.getZ())) return;
+        // 正常路径在 setPosRaw 写入前归一；只有其他模组绕过该入口时才会到这里。
+        BorderWarp.LOGGER.warn("BorderWarp fallback: {} ({}) bypassed position normalization at [{}, {}, {}]",
+                entity.getType(), entity.getUUID(), entity.getX(), entity.getY(), entity.getZ());
+        wrapEntity(entity);
     }
 
-    public static void wrapEntity(Entity root) {
-        if (!(root.level() instanceof ServerLevel level) || root.isRemoved() || root.isPassenger()) return;
+    private static void wrapEntity(Entity root) {
+        if (!(root.level() instanceof ServerLevel level) || root.isRemoved()) return;
         WrapBounds bounds = Topology.bounds(level);
         if (bounds == null || bounds.contains(root.getX(), root.getZ())) return;
         double dx = bounds.wrapX(root.getX()) - root.getX();
         double dz = bounds.wrapZ(root.getZ()) - root.getZ();
-        ChunkPos destination = new ChunkPos(net.minecraft.core.BlockPos.containing(root.getX() + dx, root.getY(), root.getZ() + dz));
-        level.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, destination, 1, root.getId());
-        // Translate the entire riding tree without unmounting, replacing, or serializing mod entities.
+        // 兜底只使用普通坐标写入，保留 UUID、速度、朝向、乘客关系和坠落距离。
         for (Entity entity : root.getSelfAndPassengers().toList()) {
             var velocity = entity.getDeltaMovement();
             float fallDistance = entity.fallDistance;
-            if (entity instanceof ServerPlayer player) {
-                MirrorChunks.rebase(player, (int) dx, (int) dz);
-                PacketDistributor.sendToPlayer(player, new WrapPayload((int) dx, (int) dz));
-                player.connection.teleport(entity.getX() + dx, entity.getY(), entity.getZ() + dz,
-                        entity.getYRot(), entity.getXRot(), RelativeMovement.ROTATION);
-                player.connection.resetPosition();
-            } else {
-                entity.moveTo(entity.getX() + dx, entity.getY(), entity.getZ() + dz, entity.getYRot(), entity.getXRot());
-                entity.hasImpulse = true;
-            }
+            entity.setPos(entity.getX() + dx, entity.getY(), entity.getZ() + dz);
+            MovementFrames.positionWrapped(entity, (int) dx, (int) dz);
             entity.setDeltaMovement(velocity);
             entity.fallDistance = fallDistance;
-        }
-        if (root.isVehicle()) {
-            for (Entity passenger : root.getIndirectPassengers()) {
-                if (passenger instanceof ServerPlayer player) {
-                    ((VehicleMovementAccess) player.connection).borderwarp$resetVehiclePosition(root);
-                    PacketDistributor.sendToPlayer(player, new VehicleWarpPayload(root.getId(), dx, dz));
-                }
-            }
         }
     }
 

@@ -1,6 +1,6 @@
 package com.zinzinc.borderwarp.world;
 
-import com.zinzinc.borderwarp.Config;
+import com.zinzinc.borderwarp.BoundaryConfig;
 import com.zinzinc.borderwarp.BorderWarp;
 import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.mixin.ChunkPacketAccessor;
@@ -47,7 +47,17 @@ public final class MirrorChunks {
         final ServerLevel level;
         final Map<Long, Sent> sent = new HashMap<>();
         final Set<Long> retained = new HashSet<>();
+        java.util.List<ChunkPos> queuedImages = java.util.List.of();
         View(ServerLevel level) { this.level = level; }
+    }
+
+    /** 原版发送队列以真实区块为键，不能区分同一来源的多个映像，因此维护每玩家独立视图队列。 */
+    public static void queue(ServerPlayer player) {
+        WrapBounds bounds = Topology.bounds(player.level());
+        if (bounds == null) return;
+        View view = VIEWS.computeIfAbsent(player.getUUID(), ignored -> new View(player.serverLevel()));
+        int radius = Math.clamp(Math.min(player.server.getPlayerList().getViewDistance(), player.requestedViewDistance()), 2, 32);
+        view.queuedImages = ChunkImages.around(bounds, player.chunkPosition(), radius);
     }
 
     public static void dirty(ServerLevel level, BlockPos pos) {
@@ -121,14 +131,8 @@ public final class MirrorChunks {
                 var pos = new ChunkPos(key);
                 return !ChunkTrackingView.isWithinDistance(center.x, center.z, radius, pos.x, pos.z, true);
             });
-            var images = new ArrayList<ChunkPos>();
-            for (int x = center.x - radius - 1; x <= center.x + radius + 1; x++) {
-                for (int z = center.z - radius - 1; z <= center.z + radius + 1; z++) {
-                    if (!bounds.containsChunk(x, z) && ChunkTrackingView.isWithinDistance(center.x, center.z, radius, x, z, true)) {
-                        images.add(new ChunkPos(x, z));
-                    }
-                }
-            }
+            queue(player);
+            var images = new ArrayList<>(view.queuedImages);
             View currentView = view;
             images.sort(Comparator.<ChunkPos>comparingLong(pos -> {
                 Sent sent = currentView.sent.get(pos.toLong());
@@ -145,10 +149,14 @@ public final class MirrorChunks {
                 ChunkPos canonical = new ChunkPos(bounds.chunkX(image.x), bounds.chunkZ(image.z));
                 wanted.add(canonical.toLong());
                 Source source = sources.get(canonical.toLong());
-                if (source == null && loads < Config.CHUNKS_PER_TICK.get() && pending < 64) {
+                if (source == null && loads < BoundaryConfig.CHUNKS_PER_TICK.get() && pending < 64) {
                     // FULL futures are polled on later ticks; never join an unfinished generation job.
                     level.getChunkSource().addRegionTicket(TICKET, canonical, 2, canonical);
-                    var ready = level.getChunkSource().getChunkFuture(canonical.x, canonical.z, ChunkStatus.FULL, true)
+                    // 1.21.1 的 getChunkFuture 在主线程会 managedBlock；从工作线程调用才返回非阻塞 future。
+                    // ticket 仍在主线程添加，来源/订阅 map 也只在主线程访问。
+                    var ready = CompletableFuture.supplyAsync(() -> level.getChunkSource()
+                                    .getChunkFuture(canonical.x, canonical.z, ChunkStatus.FULL, true))
+                            .thenCompose(future -> future)
                             .thenComposeAsync(result -> level.getChunkSource().getLightEngine()
                                     .waitForPendingTasks(canonical.x, canonical.z).thenApply(ignored -> result), server);
                     ready.whenComplete((result, error) -> {
@@ -160,11 +168,11 @@ public final class MirrorChunks {
                     loads++;
                     pending++;
                 }
-                if (source == null || sends >= Config.CHUNKS_PER_TICK.get()) continue;
+                if (source == null || sends >= BoundaryConfig.CHUNKS_PER_TICK.get()) continue;
                 LevelChunk chunk = source.chunk();
                 if (chunk == null) continue;
                 Sent sent = view.sent.get(image.toLong());
-                if (sent != null && sent.revision == source.revision && now - sent.time < Config.REFRESH_TICKS.get()) continue;
+                if (sent != null && sent.revision == source.revision && now - sent.time < BoundaryConfig.REFRESH_TICKS.get()) continue;
                 var packet = new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null);
                 ((ChunkPacketAccessor) packet).borderwarp$setX(image.x);
                 ((ChunkPacketAccessor) packet).borderwarp$setZ(image.z);

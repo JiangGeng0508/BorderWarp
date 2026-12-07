@@ -13,7 +13,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** Opt-in fixture for a disposable development world, excluded from the distributable jar. */
@@ -29,10 +29,10 @@ public final class WarpSmokeFixture {
     public static int walkerAxisX = 1, walkerAxisZ;
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void configure(ServerStartingEvent event) {
+    public static void configure(ServerAboutToStartEvent event) {
         if (Boolean.getBoolean("borderwarp.smokeTest")) {
             Topology.setServer(new Topology.Settings(new WrapBounds(-128, 128, -128, 128),
-                    Set.of(event.getServer().overworld().dimension().location())));
+                    Set.of(net.minecraft.world.level.Level.OVERWORLD.location())));
         }
     }
 
@@ -81,6 +81,12 @@ public final class WarpSmokeFixture {
         if (!crossed && subject.getX() < -120) {
             crossed = true;
             BorderWarp.LOGGER.info("SMOKE SERVER PASS: movement wrapped to {} with velocity {}", subject.position(), subject.getDeltaMovement());
+            try {
+                var pending = net.minecraft.server.network.ServerGamePacketListenerImpl.class.getDeclaredField("awaitingPositionFromClient");
+                pending.setAccessible(true);
+                if (pending.get(subject.connection) != null) throw new AssertionError("Wrapping must not create teleport acknowledgement state");
+                BorderWarp.LOGGER.info("SMOKE SERVER PASS: seam crossing has no pending teleport acknowledgement");
+            } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
         }
         if (crossed && boat == null && ++boatDelay == 140) {
             var level = subject.serverLevel();

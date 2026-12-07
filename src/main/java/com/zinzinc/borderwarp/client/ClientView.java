@@ -13,7 +13,6 @@ import net.minecraft.world.phys.Vec3;
 public final class ClientView {
     private static ClientLevel viewLevel;
     private static ViewOffset offset = ViewOffset.ZERO;
-    private static boolean pendingWrap;
 
     public static ViewOffset offset() {
         var level = Minecraft.getInstance().level;
@@ -27,14 +26,7 @@ public final class ClientView {
         if (bounds == null || (payload.dx() == 0 && payload.dz() == 0)
                 || payload.dx() % bounds.width() != 0 || payload.dz() % bounds.depth() != 0) return;
         offset = offset.afterWrap(payload.dx(), payload.dz());
-        pendingWrap = true;
-    }
-
-    public static boolean consumeWrap() {
-        offset();
-        boolean result = pendingWrap;
-        pendingWrap = false;
-        return result;
+        // 不再等待原版传送包；本地玩家已经通过预测处于连续显示坐标。
     }
 
     public static Vec3 image(double x, double y, double z) {
@@ -62,6 +54,6 @@ public final class ClientView {
                 && minecraft.level.getChunkSource().getChunk(pos.x, pos.z, false) != null;
     }
 
-    public static void clear() { viewLevel = null; offset = ViewOffset.ZERO; pendingWrap = false; }
+    public static void clear() { viewLevel = null; offset = ViewOffset.ZERO; }
     private ClientView() {}
 }
