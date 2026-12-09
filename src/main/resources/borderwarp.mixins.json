@@ -34,6 +34,11 @@
   "client": [
     "compat.sable.SableClientSubLevelMixin",
     "compat.sable.SableInterpolatorMixin",
+    "compat.voxy.VoxyWorldIdentifierMixin",
+    "compat.voxy.VoxyNetworkMixin",
+    "compat.voxy.VoxyCapabilitiesMixin",
+    "compat.voxy.VoxyDistantGenerationMixin",
+    "compat.voxy.VoxyIngestMixin",
     "client.SectionBlocksUpdatePacketMixin",
     "client.ClientPacketListenerMixin",
     "client.ClientWorldPacketMixin",

@@ -27,10 +27,25 @@ public final class WarpSmokeFixture {
     public static volatile int walkerId = -1;
     public static double walkerX = 128, walkerY = 151, walkerZ = 4;
     public static int walkerAxisX = 1, walkerAxisZ;
+    public static volatile boolean traversal;
+
+    public static void prepareTraversal(int dx, int dz) {
+        // Each route starts with a registered fixture at its own initial placement.
+        // Reusing an entity from a previously unloaded setup can leave a stale reference.
+        if (walker != null) walker.discard();
+        var level = subject.serverLevel();
+        walker = EntityType.SHEEP.create(level);
+        walker.setNoAi(true); walker.setNoGravity(true);
+        walker.setColor(net.minecraft.world.item.DyeColor.RED);
+        walker.setPos(subject.getX() + dx * 5 - dz * 8, 180, subject.getZ() + dz * 5 + dx * 8);
+        if (!level.addFreshEntity(walker)) throw new AssertionError("Traversal fixture registration failed");
+        walkerId = walker.getId();
+        walkerAxisX = dx; walkerAxisZ = dz; walkerY = 180; traversal = true;
+    }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void configure(ServerAboutToStartEvent event) {
-        if (Boolean.getBoolean("borderwarp.smokeTest")) {
+        if (Boolean.getBoolean("borderwarp.smokeTest") || Boolean.getBoolean("borderwarp.voxySmoke")) {
             Topology.setServer(new Topology.Settings(new WrapBounds(-128, 128, -128, 128),
                     Set.of(net.minecraft.world.level.Level.OVERWORLD.location())));
         }
@@ -38,7 +53,7 @@ public final class WarpSmokeFixture {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!Boolean.getBoolean("borderwarp.smokeTest")) return;
+        if (!Boolean.getBoolean("borderwarp.smokeTest") && !Boolean.getBoolean("borderwarp.voxySmoke")) return;
         if (Boolean.getBoolean("borderwarp.sableAssemblyTest")) return;
         subject = (ServerPlayer) event.getEntity();
         var level = subject.serverLevel();
@@ -72,8 +87,15 @@ public final class WarpSmokeFixture {
         if (walker != null && !walker.isRemoved()) {
             double phase = subject.level().getGameTime() * 0.12;
             var bounds = Topology.bounds(subject.level());
-            walker.setPos(bounds.wrapX(walkerX + walkerAxisX * Math.sin(phase) * 3), walkerY,
-                    bounds.wrapZ(walkerZ + walkerAxisZ * Math.sin(phase + 0.7) * 3));
+            // Keep the moving sheep beside the flight line so entity pushing cannot bend it.
+            double x = traversal ? subject.getX() + walkerAxisX * 5 - walkerAxisZ * (8 + Math.sin(phase))
+                    : walkerX + walkerAxisX * Math.sin(phase) * 3;
+            double z = traversal ? subject.getZ() + walkerAxisZ * 5 + walkerAxisX * (8 + Math.sin(phase))
+                    : walkerZ + walkerAxisZ * Math.sin(phase + 0.7) * 3;
+            walker.setPos(bounds.wrapX(x), walkerY, bounds.wrapZ(z));
+            if (traversal && subject.level().getGameTime() % 100 == 0)
+                BorderWarp.LOGGER.info("TRAVERSE FIXTURE: player={}, mob={}, id={}, registered={}",
+                        subject.position(), walker.position(), walker.getId(), subject.serverLevel().getEntity(walker.getId()) == walker);
         }
         if (!broken && subject.level().getBlockState(new BlockPos(-128, 151, 0)).isAir()) {
             broken = true;
@@ -89,7 +111,9 @@ public final class WarpSmokeFixture {
                 BorderWarp.LOGGER.info("SMOKE SERVER PASS: seam crossing has no pending teleport acknowledgement");
             } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
         }
-        if (crossed && boat == null && ++boatDelay == 140) {
+        if (!Boolean.getBoolean("borderwarp.voxySmoke") && !Boolean.getBoolean("borderwarp.traversalTest")
+                && !Boolean.getBoolean("borderwarp.chunkLoadingTest")
+                && crossed && boat == null && ++boatDelay == 140) {
             var level = subject.serverLevel();
             for (int x = 112; x < 144; x++) for (int z = -2; z <= 2; z++) {
                 level.setBlock(new BlockPos(x, 150, z), Blocks.WATER.defaultBlockState(), 3);

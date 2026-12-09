@@ -20,7 +20,8 @@ public final class Topology {
 
     private static volatile Settings server = Settings.DISABLED;
     private static volatile Settings client = Settings.DISABLED;
-
+    private static volatile boolean clientReady;
+    private static java.util.function.BiConsumer<Settings, Settings> clientUpdate = (previous, next) -> {};
 
     @Nullable
     public static WrapBounds bounds(Level level) {
@@ -41,9 +42,17 @@ public final class Topology {
     }
 
     public static Settings server() { return server; }
+    public static Settings client() { return client; }
+    public static boolean clientReady() { return clientReady; }
+    public static void onClientUpdate(java.util.function.BiConsumer<Settings, Settings> listener) { clientUpdate = listener; }
     public static void setServer(Settings settings) { server = settings; }
-    public static void acceptClient(TopologyPayload payload) { client = payload.settings(); }
-    public static void clearClient() { client = Settings.DISABLED; }
+    public static void acceptClient(TopologyPayload payload) {
+        Settings previous = client;
+        client = payload.settings();
+        clientReady = true;
+        clientUpdate.accept(previous, client);
+    }
+    public static void clearClient() { clientReady = false; client = Settings.DISABLED; }
 
     public static BlockPos canonical(Level level, BlockPos pos) {
         WrapBounds bounds = bounds(level, pos.getX(), pos.getZ());

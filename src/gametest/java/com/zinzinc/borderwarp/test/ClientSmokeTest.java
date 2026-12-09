@@ -25,25 +25,41 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 @EventBusSubscriber(modid = "borderwarp", value = Dist.CLIENT)
 public final class ClientSmokeTest {
     private static int phase, ticks;
-    private static boolean creating;
+    private static boolean creating, muted;
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
-        if (!Boolean.getBoolean("borderwarp.smokeTest")) return;
+        boolean natural = Boolean.getBoolean("borderwarp.naturalChunkTest");
+        boolean voxy = Boolean.getBoolean("borderwarp.voxySmoke");
+        if (!Boolean.getBoolean("borderwarp.smokeTest") && !voxy && !natural) return;
         var minecraft = Minecraft.getInstance();
+        if (!muted) {
+            minecraft.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(0.0);
+            muted = true;
+        }
         if (!creating && (minecraft.screen instanceof TitleScreen || minecraft.screen instanceof AccessibilityOnboardingScreen)) {
             creating = true;
             minecraft.options.pauseOnLostFocus = false;
             minecraft.getTutorial().setStep(TutorialSteps.NONE);
+            if (voxy) minecraft.options.renderDistance().set(4);
+            if (natural) NaturalChunkLoadingRegression.startWatchdog(minecraft);
+            if (natural && System.getProperty("borderwarp.naturalWorld") != null) {
+                minecraft.createWorldOpenFlows().openWorld(System.getProperty("borderwarp.naturalWorld"),
+                        () -> minecraft.setScreen(new TitleScreen()));
+                return;
+            }
             minecraft.createWorldOpenFlows().createFreshLevel("BorderWarp-Smoke-" + System.currentTimeMillis(),
-                    new LevelSettings("BorderWarp Smoke", GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
-                            new GameRules(), WorldDataConfiguration.DEFAULT), new WorldOptions(42, false, false),
+                    new LevelSettings("BorderWarp Smoke", GameType.CREATIVE, false, natural ? Difficulty.NORMAL : Difficulty.PEACEFUL, true,
+                            new GameRules(), WorldDataConfiguration.DEFAULT), new WorldOptions(natural ? 1837103329070135674L : 42, natural, false),
                     WorldPresets::createNormalWorldDimensions, new TitleScreen());
             return;
         }
+        if (natural) { NaturalChunkLoadingRegression.tick(minecraft); return; }
         if (minecraft.level == null || minecraft.player == null || minecraft.gameMode == null) return;
         if (minecraft.screen != null) return;
+        if (voxy) { VoxyCompatibilitySmoke.tick(minecraft); return; }
         if (Boolean.getBoolean("borderwarp.sableSeamTest")) { SableSeamSmoke.tick(minecraft); return; }
         if (Boolean.getBoolean("borderwarp.sableAssemblyTest")) { SableAssemblySmoke.tick(minecraft); return; }
+        if (Boolean.getBoolean("borderwarp.chunkLoadingTest")) { ClientChunkLoadingRegression.tick(minecraft); return; }
         if (phase == 0 && Topology.bounds(minecraft.level) != null
                 && minecraft.level.getBlockState(new BlockPos(125, 150, 0)).is(Blocks.LIGHT_BLUE_CONCRETE)
                 && Math.abs(minecraft.player.getY() - 151) < 0.1
@@ -52,6 +68,9 @@ public final class ClientSmokeTest {
                 throw new AssertionError("Client did not receive the server topology");
             phase = 1; ticks = 0;
             BorderWarp.LOGGER.info("SMOKE CLIENT PASS: opposite terrain arrived as an image beyond X=128");
+            if (Boolean.getBoolean("borderwarp.traversalTest")) {
+                ClientTraversalRegression.start(); phase = 7;
+            }
         } else if (phase == 1) {
             if (++ticks % 100 == 0) {
                 Screenshot.grab(minecraft.gameDirectory, "before-crossing-" + ticks + ".png", minecraft.getMainRenderTarget(), message -> {});
@@ -100,7 +119,7 @@ public final class ClientSmokeTest {
         } else if (phase == 6) {
             if (++ticks == 40) Screenshot.grab(minecraft.gameDirectory, "boat-crossing.png", minecraft.getMainRenderTarget(), message -> {});
             if (ticks > 100) {
-                ClientSeamRegression.start();
+                ClientTraversalRegression.start();
                 phase = 7;
             }
         }

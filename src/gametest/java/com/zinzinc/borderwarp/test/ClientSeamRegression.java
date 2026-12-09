@@ -8,6 +8,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -16,6 +17,8 @@ import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.ChunkPos;
+import net.neoforged.fml.ModList;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -29,6 +32,7 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 public final class ClientSeamRegression {
     private static final int[][] DIRECTIONS = {{1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {-1,-1}, {1,-1}, {-1,1}, {1,0}, {-1,0}};
     private static final Map<SectionRenderDispatcher.RenderSection, Snapshot> BEFORE = new IdentityHashMap<>();
+    private static final Map<ChunkPos, LevelChunk> BEFORE_SODIUM_CHUNKS = new HashMap<>();
     private record Snapshot(BlockPos origin, SectionRenderDispatcher.CompiledSection compiled, LevelChunk chunk) {}
     private static int index = -1, ticks, failures, crossings, scripted, mobSamples;
     private static boolean waiting, finished, installed, cooling;
@@ -58,7 +62,10 @@ public final class ClientSeamRegression {
         } catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); }
     }
 
-    public static void start() { index = 0; arrange(); }
+    public static void start() {
+        index = 0; marked = null; previous = null; previousMob = null;
+        BEFORE.clear(); BEFORE_SODIUM_CHUNKS.clear(); arrange();
+    }
 
     private static void arrange() {
         ticks = 0; waiting = false; cooling = false; previousMob = null; mobIdentity = null;
@@ -108,6 +115,7 @@ public final class ClientSeamRegression {
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         if (!Boolean.getBoolean("borderwarp.smokeTest") || finished
+                || ClientTraversalRegression.active()
                 || event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
         var minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.screen != null) return;
@@ -127,6 +135,7 @@ public final class ClientSeamRegression {
         try {
             @SuppressWarnings("unchecked")
             var visible = (java.util.List<SectionRenderDispatcher.RenderSection>) VISIBLE.get(minecraft.levelRenderer);
+            boolean sodium = ModList.get().isLoaded("sodium");
             Vec3 position = minecraft.player.position();
             boolean placement = previous != null && previous.distanceTo(position) > 16 && marked == null;
             if (placement) { previousMob = null; mobIdentity = null; }
@@ -139,7 +148,15 @@ public final class ClientSeamRegression {
                     if (section.getOrigin().equals(before.origin) && section.getCompiled() == before.compiled) retained++;
                     if (minecraft.level.getChunkSource().getChunk(before.origin.getX() >> 4, before.origin.getZ() >> 4, false) == before.chunk) chunks++;
                 }
-                boolean pass = total > 0 && retained >= total * (index < 0 ? 0.5 : 0.85) && chunks >= total * 0.95 && position.distanceTo(previous) < 8;
+                int chunkTotal = total;
+                if (sodium && total == 0) {
+                    // Sodium owns its meshes; prove loaded chunk identity independently.
+                    chunkTotal = BEFORE_SODIUM_CHUNKS.size(); chunks = 0;
+                    for (var entry : BEFORE_SODIUM_CHUNKS.entrySet())
+                        if (minecraft.level.getChunkSource().getChunk(entry.getKey().x, entry.getKey().z, false) == entry.getValue()) chunks++;
+                }
+                boolean meshPass = total > 0 ? retained >= total * (index < 0 ? 0.5 : 0.85) : sodium;
+                boolean pass = meshPass && chunkTotal > 0 && chunks >= chunkTotal * 0.95 && position.distanceTo(previous) < 8;
                 if (index >= 0) {
                     var direction = DIRECTIONS[index];
                     var bounds = Topology.bounds(minecraft.level);
@@ -153,14 +170,25 @@ public final class ClientSeamRegression {
                 }
                 if (!pass) failures++;
                 crossings++;
-                BorderWarp.LOGGER.info("SEAM {}: meshes={}/{}, sameChunks={}/{}, playerStep={}, offset={}, handlerMs={}, frameMs={}, case={}",
-                        pass ? "PASS" : "FAIL", retained, total, chunks, total, position.distanceTo(previous), ClientView.offset(), wrapNanos / 1e6, gapMs, index);
+                BorderWarp.LOGGER.info("SEAM {}: meshes={}/{}, meshCheck={}, sameChunks={}/{}, playerStep={}, offset={}, handlerMs={}, frameMs={}, case={}",
+                        pass ? "PASS" : "FAIL", retained, total, sodium && total == 0 ? "SKIP(Sodium)" : "vanilla",
+                        chunks, chunkTotal, position.distanceTo(previous), ClientView.offset(), wrapNanos / 1e6, gapMs, index);
                 if (Boolean.getBoolean("borderwarp.seamScreenshots"))
                     Screenshot.grab(minecraft.gameDirectory, "continuous-seam-" + crossings + ".png", minecraft.getMainRenderTarget(), message -> {});
                 if (index >= 0) { waiting = false; cooling = true; ticks = 0; }
             }
             checkMob(minecraft, placement, gapMs);
             BEFORE.clear();
+            BEFORE_SODIUM_CHUNKS.clear();
+            if (sodium) {
+                var center = minecraft.player.chunkPosition();
+                int radius = Math.min(4, minecraft.options.getEffectiveRenderDistance());
+                for (int x = center.x - radius; x <= center.x + radius; x++)
+                    for (int z = center.z - radius; z <= center.z + radius; z++) {
+                        var chunk = minecraft.level.getChunkSource().getChunk(x, z, false);
+                        if (chunk != null) BEFORE_SODIUM_CHUNKS.put(new ChunkPos(x, z), chunk);
+                    }
+            }
             for (var section : new ArrayList<>(visible)) {
                 if (section.getCompiled().hasNoRenderableLayers()) continue;
                 var origin = section.getOrigin().immutable();
@@ -182,7 +210,10 @@ public final class ClientSeamRegression {
         if (previousMob != null) {
             double step = mob.position().distanceTo(previousMob);
             maxMobStep = Math.max(maxMobStep, step);
-            double allowedStep = Math.max(1.5, gapMs / 50 * 0.6 + 1);
+            // A render frame may process several catch-up ticks. Budget actual simulation
+            // time too, while retaining the target, history and identity checks below.
+            double elapsedTicks = Math.max(gapMs / 50, mob.tickCount - previousMobTick);
+            double allowedStep = Math.max(1.5, elapsedTicks * 0.6 + 1);
             if (step > allowedStep || mob != mobIdentity || Math.abs(mob.lerpTargetX() - mob.getX()) > 8
                     || Math.abs(mob.lerpTargetZ() - mob.getZ()) > 8 || Math.abs(mob.xOld - mob.getX()) > 8 || Math.abs(mob.zOld - mob.getZ()) > 8) {
                 failures++;

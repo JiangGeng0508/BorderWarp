@@ -75,10 +75,6 @@ public abstract class ClientWorldPacketMixin {
             target = "Lnet/minecraft/network/protocol/game/ClientboundSetDefaultSpawnPositionPacket;getPos()Lnet/minecraft/core/BlockPos;"))
     private BlockPos borderwarp$handleSetSpawn(BlockPos pos) { return ClientView.image(pos); }
 
-    @ModifyExpressionValue(method = {"handleForgetLevelChunk", "queueLightRemoval"}, at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/network/protocol/game/ClientboundForgetLevelChunkPacket;pos()Lnet/minecraft/world/level/ChunkPos;"))
-    private ChunkPos borderwarp$forgetPosition(ChunkPos pos) { return ClientView.chunk(pos); }
-
     @ModifyExpressionValue(method = "handleChunksBiomes", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/network/protocol/game/ClientboundChunksBiomesPacket;chunkBiomeData()Ljava/util/List;"))
     private List<ClientboundChunksBiomesPacket.ChunkBiomeData> borderwarp$biomes(List<ClientboundChunksBiomesPacket.ChunkBiomeData> chunks) {

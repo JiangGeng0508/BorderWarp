@@ -2,6 +2,7 @@ package com.zinzinc.borderwarp;
 
 import com.zinzinc.borderwarp.client.ClientView;
 import com.zinzinc.borderwarp.client.ClientImages;
+import com.zinzinc.borderwarp.client.compat.VoxyCompatibility;
 import com.zinzinc.borderwarp.network.VehicleWarpPayload;
 import com.zinzinc.borderwarp.network.WrapPayload;
 
@@ -19,6 +20,7 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 @EventBusSubscriber(modid = BorderWarp.MODID, value = Dist.CLIENT)
 public final class BorderWarpClient {
     public BorderWarpClient(ModContainer container) {
+        VoxyCompatibility.install();
         VehicleWarpPayload.clientHandler = ClientImages::shiftVehicle;
         WrapPayload.clientHandler = ClientView::prepare;
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
@@ -28,8 +30,9 @@ public final class BorderWarpClient {
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         Topology.clearClient();
         ClientView.clear();
+        VoxyCompatibility.clear();
     }
 
     @SubscribeEvent
-    public static void tick(ClientTickEvent.Pre event) { ClientImages.updateImages(); }
+    public static void tick(ClientTickEvent.Pre event) { ClientImages.updateImages(); VoxyCompatibility.tick(); }
 }

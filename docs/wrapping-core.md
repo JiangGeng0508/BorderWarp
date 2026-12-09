@@ -34,7 +34,11 @@ Sable 的物理系统会在子世界触及非 tick 区块时将它卸载。`Sabl
 
 原版 `PlayerChunkSender` 的队列只以真实区块为键，无法表示同一来源的不同视图。`MirrorChunks` 因此维护独立的每玩家队列，按预算加载真实来源、等待光照并发送 `ClientboundLevelChunkWithLightPacket`，只修改该包的视图区块头，不修改来源 `ChunkAccess` 的位置。`PlayerChunkSenderMixin` 抑制越界原版发送及跨缝后重复发送。
 
-`EntityPositionMixin` 在已加入世界的 `Entity.setPosRaw` 写入前归一坐标；`setPos`、`move`、`moveTo` 和 `absMoveTo` 共用此入口。实体回调与空间索引看到的坐标已归一。普通新实体在 `ServerLevelMixin` 的 `addEntity/addPlayer` 入口归一，区块反序列化/生成实体流在 `onAddedToLevel` 归一；生成条件检查中的临时实体则保留 WorldGenRegion 局部坐标，避免超出生成依赖数组。
+`EntityPositionMixin` 在已加入世界的 `Entity.setPosRaw` 写入前归一坐标；`setPos`、`move`、`moveTo` 和 `absMoveTo` 共用此入口。实体回调与空间索引看到的坐标已归一。普通新实体在 `ServerLevelMixin` 的 `addEntity/addPlayer` 入口归一，区块反序列化/生成实体流在 `PersistentEntitySectionManagerMixin` 的 `addEntityWithoutEvent` 注册前归一；生成条件检查中的临时实体则保留 WorldGenRegion 局部坐标，避免超出生成依赖数组。不能在 `onAddedToLevel` 之后移动生成实体：NeoForge 会为已加入世界的实体同步加载目标区块，导致 FULL 生成回调等待尚未完成的生成任务。
+
+是否已注册由 `EntityInLevelCallback` 是否仍为 `NULL` 判定，不能依赖 NeoForge 的 `isAddedToLevel`：后者在停止追踪时也会清除，而实体可能仍留在持久化实体管理器中。回归测试显式覆盖清除该标志后立即写入跨界坐标，同时继续验证未注册的生成临时实体不被提前归一。
+
+连续穿越整个世界时，原版真实区块订阅的重叠不代表客户端已收到当前显示坐标下的区块。`PlayerChunkSenderMixin` 因此记录实际发送的真实区块，`MirrorChunks` 跨界后统一平移这份已知集合，并为视野内缺失的真实区域映像补发区块；原版已知集合只按实际发送记录判断，不从订阅推断。否则生物走进缺失显示区块后，客户端会停止该实体的 tick，虽继续收位置包，却表现为停住后跳位。
 
 `ServerPlayer` 本身没有声明 `setPosRaw`，不能向这个子类注入一个只存在于父类的方法。`ServerPlayerMixin` 处理其自身声明的移动统计方法，实际共享位置钩子放在 `EntityPositionMixin`。
 
@@ -111,7 +115,7 @@ config="${mod_id}.mixins.json"
   "compatibilityLevel": "JAVA_25",
   "mixins": [
     "ChunkMapMixin", "ChunkPacketAccessor", "PlayerChunkSenderMixin",
-    "ServerChunkCacheMixin", "EntityPositionMixin", "ServerLevelMixin",
+    "ServerChunkCacheMixin", "EntityPositionMixin", "PersistentEntitySectionManagerMixin", "ServerLevelMixin",
     "ServerPlayerMixin", "ServerMovementMixin", "InteractionMixin",
     "CollisionGetterMixin", "PathNavigationRegionMixin"
   ],
@@ -188,6 +192,7 @@ src/main/java/com/zinzinc/borderwarp/mixin/client/LivingEntityImageMixin.java
 src/main/java/com/zinzinc/borderwarp/mixin/CollisionGetterMixin.java
 src/main/java/com/zinzinc/borderwarp/mixin/EntityDistanceMixin.java
 src/main/java/com/zinzinc/borderwarp/mixin/EntityPositionMixin.java
+src/main/java/com/zinzinc/borderwarp/mixin/PersistentEntitySectionManagerMixin.java
 src/main/java/com/zinzinc/borderwarp/mixin/InteractionMixin.java
 src/main/java/com/zinzinc/borderwarp/mixin/LevelAccessorMixin.java
 src/main/java/com/zinzinc/borderwarp/mixin/LevelMixin.java

@@ -2,6 +2,7 @@ package com.zinzinc.borderwarp.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.zinzinc.borderwarp.client.ClientImages;
 import com.zinzinc.borderwarp.client.ClientView;
@@ -12,6 +13,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.PacketUtils;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -29,12 +31,17 @@ public abstract class ClientPacketListenerMixin {
     }
 
 
-    @Inject(method = "handleForgetLevelChunk", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/multiplayer/ClientChunkCache;drop(Lnet/minecraft/world/level/ChunkPos;)V"), cancellable = true)
-    private void borderwarp$ignoreOldViewUnload(ClientboundForgetLevelChunkPacket packet, CallbackInfo ci) {
-        // Old and new views can overlap in small worlds. A late old-view unload must not delete
-        // a translated chunk or queue removal of its newly installed lighting.
-        if (ClientView.keepVisibleChunk(ClientView.chunk(packet.pos()))) ci.cancel();
+    @WrapMethod(method = "handleForgetLevelChunk")
+    private void borderwarp$unloadImage(ClientboundForgetLevelChunkPacket packet, Operation<Void> original) {
+        // Convert once before every consumer, including renderer mixins at RETURN.
+        // Converting only vanilla's pos() calls leaves Sodium removing a different
+        // chunk's ready status while its terrain remains in the client cache.
+        var minecraft = Minecraft.getInstance();
+        PacketUtils.ensureRunningOnSameThread(packet, (ClientPacketListener) (Object) this, minecraft);
+        var image = ClientView.chunk(packet.pos());
+        // Keep stale subscription unloads away from both the cache and renderer hooks.
+        if (ClientView.keepVisibleChunk(image)) return;
+        original.call(image.equals(packet.pos()) ? packet : new ClientboundForgetLevelChunkPacket(image));
     }
 
     @ModifyExpressionValue(method = "handleMovePlayer", at = @At(value = "INVOKE",

@@ -47,6 +47,7 @@ public final class MirrorChunks {
         final ServerLevel level;
         final Map<Long, Sent> sent = new HashMap<>();
         final Set<Long> retained = new HashSet<>();
+        boolean rebased;
         java.util.List<ChunkPos> queuedImages = java.util.List.of();
         View(ServerLevel level) { this.level = level; }
     }
@@ -57,7 +58,16 @@ public final class MirrorChunks {
         if (bounds == null) return;
         View view = VIEWS.computeIfAbsent(player.getUUID(), ignored -> new View(player.serverLevel()));
         int radius = Math.clamp(Math.min(player.server.getPlayerList().getViewDistance(), player.requestedViewDistance()), 2, 32);
-        view.queuedImages = ChunkImages.around(bounds, player.chunkPosition(), radius);
+        // After a wrap, raw vanilla subscriptions can overlap the previous view while
+        // referring to a different continuous client image. Fill canonical holes too.
+        view.queuedImages = ChunkImages.around(bounds, player.chunkPosition(), radius, view.rebased);
+    }
+
+    public static void sentCanonical(ServerPlayer player, ChunkPos pos) {
+        if (Topology.bounds(player.level()) == null) return;
+        View view = VIEWS.computeIfAbsent(player.getUUID(), ignored -> new View(player.serverLevel()));
+        view.retained.add(pos.toLong());
+        view.sent.remove(pos.toLong());
     }
 
     public static void dirty(ServerLevel level, BlockPos pos) {
@@ -82,6 +92,7 @@ public final class MirrorChunks {
         var bounds = Topology.bounds(player.level());
         if (bounds == null) return;
         View view = VIEWS.computeIfAbsent(player.getUUID(), ignored -> new View(player.serverLevel()));
+        view.rebased = true;
         var known = new HashMap<>(view.sent);
         long now = player.level().getGameTime();
         var sources = SOURCES.getOrDefault(player.serverLevel(), Map.of());
@@ -89,12 +100,8 @@ public final class MirrorChunks {
             var source = sources.get(key);
             known.putIfAbsent(key, new Sent(source == null ? 0 : source.revision, now));
         }
-        player.getChunkTrackingView().forEach(pos -> {
-            if (bounds.containsChunk(pos.x, pos.z) && !player.connection.chunkSender.isPending(pos.toLong())) {
-                var source = sources.get(pos.toLong());
-                known.putIfAbsent(pos.toLong(), new Sent(source == null ? 0 : source.revision, now));
-            }
-        });
+        // Only actual sends prove client knowledge. A vanilla subscription can still
+        // refer to the previous display frame after an earlier wrap.
         view.sent.clear();
         view.retained.clear();
         known.forEach((key, sent) -> {
@@ -108,7 +115,9 @@ public final class MirrorChunks {
 
     public static boolean consumeRetained(ServerPlayer player, ChunkPos pos) {
         View view = VIEWS.get(player.getUUID());
-        return view != null && view.level == player.level() && view.retained.remove(pos.toLong());
+        // Known images stay known after suppressing a duplicate vanilla packet.
+        return view != null && view.level == player.level()
+                && (view.retained.contains(pos.toLong()) || view.sent.containsKey(pos.toLong()));
     }
 
     public static void tick(MinecraftServer server) {
@@ -146,6 +155,7 @@ public final class MirrorChunks {
             long now = level.getGameTime();
             for (ChunkPos image : images) {
                 wantedImages.add(image.toLong());
+                if (bounds.containsChunk(image.x, image.z) && view.retained.contains(image.toLong())) continue;
                 ChunkPos canonical = new ChunkPos(bounds.chunkX(image.x), bounds.chunkZ(image.z));
                 wanted.add(canonical.toLong());
                 Source source = sources.get(canonical.toLong());

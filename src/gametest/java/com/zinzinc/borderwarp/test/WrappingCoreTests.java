@@ -68,6 +68,24 @@ public final class WrappingCoreTests {
     }
 
     @GameTest(template = "empty")
+    public static void registeredEntityStillWrapsAfterTrackingEnds(GameTestHelper helper) {
+        bounded(helper, bounds -> {
+            var entity = EntityType.ARMOR_STAND.create(helper.getLevel());
+            entity.setPos(bounds.maxX() - 0.5, 160, bounds.maxZ() - 0.5);
+            helper.getLevel().addFreshEntity(entity);
+            try {
+                // NeoForge clears this flag on tracking end, before the entity is removed
+                // from the persistent section manager. It is not a registration test.
+                entity.onRemovedFromLevel();
+                entity.setPos(bounds.maxX() + 0.5, 160, bounds.maxZ() + 0.5);
+                helper.assertTrue(entity.getX() == bounds.minX() + 0.5 && entity.getZ() == bounds.minZ() + 0.5,
+                        "Registered entities must normalize immediately even after tracking clears the added flag");
+                helper.assertTrue(entity.getBoundingBox().getCenter().x == entity.getX(), "Bounds must match the canonical position");
+            } finally { entity.discard(); }
+        });
+    }
+
+    @GameTest(template = "empty")
     public static void generationStagingKeepsItsCoordinates(GameTestHelper helper) {
         bounded(helper, bounds -> {
             var entity = EntityType.SHEEP.create(helper.getLevel());

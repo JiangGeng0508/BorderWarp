@@ -70,9 +70,29 @@ neoForge {
                 systemProperty 'borderwarp.sableAssemblyTest', 'true'
                 systemProperty 'borderwarp.sableSeamTest', 'true'
             }
+            if (providers.gradleProperty('naturalChunkTest').isPresent()) {
+                systemProperty 'borderwarp.naturalChunkTest', 'true'
+                if (providers.gradleProperty('naturalWorld').isPresent()) {
+                    systemProperty 'borderwarp.naturalWorld', providers.gradleProperty('naturalWorld').get()
+                }
+                gameDirectory = project.layout.projectDirectory.dir(providers.gradleProperty('naturalRunDir').getOrElse('run-natural-chunks'))
+            }
+            if (providers.gradleProperty('startupTest').isPresent()) {
+                systemProperty 'borderwarp.startupTest', 'true'
+            }
+            if (providers.gradleProperty('voxySmoke').isPresent()) {
+                systemProperty 'borderwarp.voxySmoke', 'true'
+                gameDirectory = project.layout.projectDirectory.dir('run-voxy-smoke')
+            }
             if (providers.gradleProperty('smokeTest').isPresent()) {
                 systemProperty 'borderwarp.smokeTest', 'true'
+                systemProperty 'borderwarp.traversalTest', providers.gradleProperty('traversalTest').isPresent().toString()
                 gameDirectory = project.layout.projectDirectory.dir('run-smoke-client')
+                if (providers.gradleProperty('chunkLoadingTest').isPresent()) {
+                    systemProperty 'borderwarp.chunkLoadingTest', 'true'
+                    systemProperty 'borderwarp.movingChunks', providers.gradleProperty('movingChunks').isPresent().toString()
+                    gameDirectory = project.layout.projectDirectory.dir('run-chunk-smoke')
+                }
             }
             // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
@@ -133,7 +153,8 @@ neoForge {
         "${mod_id}" {
             sourceSet(sourceSets.main)
             if (providers.gradleProperty('withGameTests').isPresent() || providers.gradleProperty('smokeTest').isPresent()
-                    || providers.gradleProperty('sableJar').isPresent()) {
+                    || providers.gradleProperty('voxySmoke').isPresent() || providers.gradleProperty('startupTest').isPresent()
+                    || providers.gradleProperty('naturalChunkTest').isPresent() || providers.gradleProperty('sableJar').isPresent()) {
                 sourceSet(sourceSets.gametest)
             }
         }
@@ -152,6 +173,26 @@ if (providers.gradleProperty('sableJar').isPresent()) {
         }
     }
     tasks.named('runGameTestServer').configure { dependsOn(prepareSableTest) }
+}
+
+// 可选联调不成为发布依赖，不读取或修改 NeoVoxy 参考仓库的工作区。
+// Sodium 的外层分发 jar 必须放进 mods，才能在早期窗口阶段发现其 bootstrap 服务。
+if (providers.gradleProperty('voxySmoke').isPresent()) {
+    def voxySmokeJars = ['voxyJar', 'sodiumJar'].collect { name ->
+        def path = providers.gradleProperty(name)
+        if (!path.isPresent()) throw new GradleException("Voxy smoke test requires -P${name}=<existing jar>")
+        return file(path.get())
+    }
+    def voxySmokeMods = tasks.register('prepareVoxySmokeMods', Copy) {
+        from(voxySmokeJars)
+        into(layout.projectDirectory.dir('run-voxy-smoke/mods'))
+        doFirst {
+            voxySmokeJars.each { jar ->
+                if (!jar.isFile()) throw new GradleException("Voxy smoke jar not found: ${jar}")
+            }
+        }
+    }
+    tasks.named('runClient').configure { dependsOn(voxySmokeMods) }
 }
 
 // Sets up a dependency configuration called 'localRuntime'.

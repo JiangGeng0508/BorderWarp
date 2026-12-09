@@ -37,6 +37,9 @@ run/
 run-gametest/
 run-sable-gametest/
 run-smoke-client/
+run-chunk-smoke/
+run-natural-chunks*/
+run-voxy-smoke/
 !**/src/**/run/
 **/src/generated/**/.cache/
 repo/

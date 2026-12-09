@@ -42,7 +42,7 @@ refreshTicks = 100
 - 已实现方块碰撞的环绕视图及寻路区域对侧真实区块访问。A* 的目标映像、启发式和跨界后的路径节点推进仍需扩展；不能把“读到对侧地形”当作完整 AI 环绕。实体空间查询、实体间碰撞、拾取、投射物命中、爆炸以及红石/活塞也需逐项适配。
 - 一个实体只显示距离玩家最近的周期映像；视距超过世界半宽时，地形可以重复，实体不会在多个映像中同时出现。
 - 任意模组直接访问 `ServerChunkCache`、保存绝对坐标、使用自定义交互包、特殊方块实体同步或辅助光照时，可能需要适配。地图、领地、传送及跨维度系统也需要逐项验证。
-- 尚未验证 Sodium/Embeddium、Iris、光影和具体整合包；没有声明对这些组合的兼容保证。远端声音、粒子等效果尚未完整映射。
+- 已针对 Sodium 0.8.13、Voxy 0.2.20-beta、Sable 2.0.6 组合加入区块加载与渲染就绪回归；这不覆盖移动子世界的全部行为。Embeddium、Iris、光影及其它整合包组合仍需单独验证。远端声音、粒子等效果尚未完整映射。
 - `ServerChunkCache` 公共加载入口归一到真实区块，`ChunkMap.save` 拒绝边界外地形存盘。原版生成邻域仍可能创建临时依赖；未重写整个生成依赖图，也未统一拦截 POI/实体/第三方存储。
 
 客户端 F3 等直接读取实体坐标的界面显示连续坐标，跨界后可能超出配置范围；服务端坐标与存档仍处于真实区域。对外使用客户端坐标时，可用边界的 `wrapX`、`wrapZ` 或 `Topology.canonical` 转回真实坐标。自定义网络包需要进行同样的坐标转换。
@@ -75,6 +75,21 @@ Sable 2.0.6 的真实组装回归可运行 `./gradlew.bat runGameTestServer '-Ps
 .\gradlew.bat runClient -PsmokeTest
 ```
 
+仅检查普通客户端启动可执行 `.\gradlew.bat runClient -PstartupTest`。它使用正常的 `run/mods` 与 `run/config`，不打开存档；必须到达主菜单、结束加载遮罩并稳定运行 40 tick，才记录 `STARTUP COMPLETE PASS` 并退出。此检查与进入世界后的区块回归分开，不能用其中一项代替另一项。
+
 此模式使用独立的 `run-smoke-client` 目录，自动新建一次性测试世界，设置 `[-128,128)` 范围、彩色跨缝平台、箱子和羊，测试对侧区块接收、跨缝挖掘、行走以及乘船，并保存 `screenshots/before-crossing.png`、`after-crossing.png`、`boat-crossing.png`。随后自动覆盖 X/Z 双向、四角和重复往返，检查跨界前后是否保留同一批区块与网格，并记录跨界处理耗时及实际帧间隔。一只红色羊持续往返穿越接缝，测试逐帧检查其位置、历史位置、插值目标及实体身份。脚本跨界额外包含位置校正，以覆盖客户端预测误差。日志中的 `SMOKE ... PASS/FAIL` 和 `SEAM ... PASS/FAIL` 记录验证结果。此模式只用于开发，不会在正常启动或发布 jar 中运行。
+
+烟雾测试自动关闭主音量。在最小半边长 `128` 下，还会从中心沿 X/Z 正反方向及四条对角线实际按键直线飞行，每个移动轴行进至少 `409.6` 方块，连续跨越两条相邻边界，中途不修改玩家位置。附近红色羊随玩家移动，逐 tick 检查实体身份、位置、历史位置、插值目标和网络编解码基准，并核对每条路线结束时的服务端坐标。
+可用 `.\gradlew.bat runClient -PsmokeTest -PtraversalTest` 跳过挖掘和乘船前置，直接运行长距离路线及后续接缝回归。
+
+实体收包回归还覆盖附近生物在 X/Z 双向连续移动、跨缝绝对包与后续相对包、三个显示偏移，以及直接调用生物/船的插值入口。可将 Sable 放入 `run-smoke-client/mods` 后执行同一烟雾测试，检查其替换收包流程时普通世界生物的插值；这不代表已验证移动子世界本身的环绕。Sodium 使用独立网格，测试会明确跳过原版网格身份检查，另行验证已加载区块的身份保留。
+
+区块加载专项回归使用 `.\gradlew.bat runClient -PsmokeTest -PchunkLoadingTest`，在独立的 `run-chunk-smoke` 目录中创建一次性世界。将需要联调的模组放入该目录的 `mods`。测试覆盖 4 和 12 区块视距下四边、四角的跨界前后共 32 个完整视野，随后正反向持续按键斜飞，每个轴至少移动 409.6 格并跨越两条相邻边界；安装 Sodium 时还检查其实际渲染就绪集合，避免把“区块对象存在但不渲染”误判为成功。完成标记为 `CHUNKS COMPLETE PASS`。卸载包在客户端入口统一转换到显示坐标，让原版缓存、光照队列及 Sodium 的卸载回调使用同一坐标；过期的可见区块卸载会在这些回调之前拦截。
+
+普通出生流程回归可执行 `./gradlew.bat runClient -PnaturalChunkTest`，使用独立的 `run-natural-chunks` 目录。将联调模组及配置放入该目录的 `mods`、`config`；它保留普通难度、自然刷怪和结构生成，不预建平台或传送玩家。也可用 `-PnaturalWorld=<存档目录名>` 打开该测试目录 `saves` 下的存档副本，用 `-PnaturalRunDir=<目录>` 切换隔离实例。测试持续监测服务端 tick，飞行跨界后核对完整视野及 Sodium 渲染就绪状态，通过标记为 `NATURAL CHUNKS COMPLETE PASS: missing=[]`。服务端超过 15 秒不推进时保存 `server-stall-threads.txt` 并终止测试进程；请只使用可丢弃的副本。
+
+Voxy 0.2.20-beta 在环绕维度使用客户端显示区块生成 LoD，按世界和边界配置隔离缓存，并暂停真实坐标的服务端 LoD 同步、远处实体代理和后台区块生成。使用 `./gradlew.bat runClient -PvoxySmoke '-PvoxyJar=<Voxy jar 路径>' '-PsodiumJar=<Sodium jar 路径>'` 在 `run-voxy-smoke` 以 4 区块视距验证缓存隔离、跨界后复用 LoD 引擎和区块，以及批量方块更新。成功标记为 `VOXY SMOKE COMPLETE`。
+
+生成及反序列化实体在 `PersistentEntitySectionManager.addEntityWithoutEvent` 的注册入口归一坐标。不能等到 `Entity.onAddedToLevel` 后再移动：NeoForge 的 `setPosRaw` 会为已注册实体同步加载目标区块，可能在区块 FULL 生成回调里形成循环等待。和平难度的平台烟雾测试不能替代普通出生和实体生成流程。
 
 手工验收还应覆盖 X/Z 正负方向、四角、鞘翅、高速投射物、乘客树、重登、切换维度、多客户端、范围变更以及目标整合包。
