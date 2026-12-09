@@ -20,6 +20,12 @@ refreshTicks = 100
 
 归一公式：`x' = x - floor((x + H) / (2H)) * 2H`，Z 同理。一次跨越多个周期、负数、四角均由同一公式处理。最近显示映像使用 `reference + shortest(position-reference, 2H)`。
 
+Sable 子世界的 plot 坐标不是普通世界映像。`SableCoordinates` 在运行时通过缓存的 MethodHandle 调用 `SubLevelContainer.getContainer(Level)` 和 `inBounds(chunkX, chunkZ)`，不硬编码地址，也不要求目的地已有子世界。未安装 Sable 时不加载其类。`Topology.bounds(level,x,z)` / `chunkBounds(level,x,z)` 对该保留区返回 null；方块与计划刻、区块访问、实体写入、发送/存盘过滤及客户端收包使用这一判断。区块注入同时检查 X/Z，不能只凭单轴是否远离原点判断。客户端在叠加连续视图偏移之前检查 plot 坐标，区段包的各消费者也保留原始 plot 地址。
+
+Sable 的 `LevelAccelerator` 优先查询可见区块 holder。服务端在查询和缓存之前归一普通地形区块坐标。组装搬运保留用于计算方块相对位置的连续坐标，在直接写区块和发送更新时才归一方块地址。跨缝回归预先在边界外加载一块含有不同方块的原版区块，并检查组装只搬运真实区块中的方块和箱子。
+
+Sable 的物理系统会在子世界触及非 tick 区块时将它卸载。`SablePhysicsTicketsMixin` 同时检查真实区块的 tick 状态，并在真实地形已经加载时接受相邻映像的 tick 状态。碰撞数据仍取自真实区块，碰撞体放在 Sable 请求的位置。
+
 原配置 `enabled/minX/maxX/minZ/maxZ` 已替换。旧世界不会自动搬迁建筑；等价居中正方形应显式填写半边长，偏移矩形需另行迁移。
 
 ## 模块 A：区块发送与坐标视图
@@ -34,7 +40,7 @@ refreshTicks = 100
 
 `ServerMovementMixin` / `MovementFrames` 为玩家和载具移动包保留连续校验视图：包内比较使用同一坐标系，实体存储始终归一。一个包中多次试探位置写入只在提交时合并净跨界量；在更新区块订阅之前发出 `WrapPayload`，普通包保持原版速度检查。没有调用 `connection.teleport`，也不等待传送确认。
 
-客户端收到 `WrapPayload` 时仅更新 `ClientView` 偏移，本地玩家继续使用预测位置。`ClientPacketListenerMixin` 在 `handleMoveEntity/handleTeleportEntity` 的 `Entity.lerpTo` 调用处处理远端实体。相对移动包只有增量，直接对包内数值取模会破坏 `VecDeltaCodec`；解码后将目标放进实体当前的连续坐标系，当前位置和历史位置不因收包而改变。每个 tick 再由 `ClientImages.updateImages` 按当前位置统一选择玩家附近的最近映像，同时平移历史位置与剩余插值目标。不能按网络目标提前切换映像，否则当前/目标位于最近映像切线两侧时会反复跳位，世界内部也能触发。出生包和载具包使用已有对应转换。
+客户端收到 `WrapPayload` 时仅更新 `ClientView` 偏移，本地玩家继续使用预测位置。生物和船在各自 `lerpTo` 保存目标后，将 X/Z 放进实体当前的连续坐标系；其它实体仍由 `ClientPacketListenerMixin` 在 `handleMoveEntity/handleTeleportEntity` 的调用处转换。这样即使 Sable 替换收包调用且不延续 MixinExtras 调用链，普通世界生物的插值目标也不会漏掉转换；Sable 分派子世界之前仍能看到原始网络坐标。相对移动包只有增量，直接对包内数值取模会破坏 `VecDeltaCodec`；转换不修改编解码基准、当前位置、历史位置或插值步数。每个 tick 再由 `ClientImages.updateImages` 按当前位置统一选择玩家附近的最近映像，同时平移历史位置与剩余插值目标。不能按网络目标提前切换映像，也不能在每个插值步骤中重新取模，否则当前/目标位于玩家最近映像切线两侧时会反复跳位，世界内部也能触发。出生包和载具包使用已有对应转换。
 
 `ServerChunkCacheMixin` 归一直接同步加载、立即查询、异步任务入口和 `hasChunk` 的坐标，防止第三方绕过 `Level` 查询得到另一份地形。`ChunkMapMixin.save` 拒绝边界外地形区块写盘。原版生成器仍需要邻域依赖，不能把生成图里的 holder 随意替换为远处真实区块；该部分保留临时生成，风险见下表。
 
@@ -69,6 +75,7 @@ refreshTicks = 100
 | `CollisionGetter` | `getBlockCollisions(Entity,AABB):Iterable<VoxelShape>` | 方块碰撞视图 |
 | `PathNavigationRegion` | 私有 `getChunk(int,int):ChunkAccess` | 对侧真实寻路区块 |
 | `ClientPacketListener` | `handleMoveEntity`、`handleTeleportEntity` 内的 `Entity.lerpTo` | 解码后的实体显示目标 |
+| `LivingEntity`、`Boat` | `lerpTo(DDDFFI)` 保存目标后 | 直接调用和替换收包路径的连续插值目标 |
 
 ## 构建与 Mixin 配置片段
 

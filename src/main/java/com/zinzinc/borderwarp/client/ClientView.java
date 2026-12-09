@@ -1,6 +1,7 @@
 package com.zinzinc.borderwarp.client;
 
 import com.zinzinc.borderwarp.Topology;
+import com.zinzinc.borderwarp.compat.SableCoordinates;
 import com.zinzinc.borderwarp.network.WrapPayload;
 import com.zinzinc.borderwarp.world.ViewOffset;
 import net.minecraft.client.Minecraft;
@@ -32,6 +33,7 @@ public final class ClientView {
     public static Vec3 image(double x, double y, double z) {
         var minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null) return new Vec3(x, y, z);
+        if (SableCoordinates.isPlot(minecraft.level, x, z)) return new Vec3(x, y, z);
         var frame = offset();
         return Topology.nearest(minecraft.level, new Vec3(frame.clientX(x), y, frame.clientZ(z)), minecraft.player.position());
     }
@@ -42,6 +44,7 @@ public final class ClientView {
 
     public static ChunkPos chunk(ChunkPos pos) {
         var frame = offset();
+        if (viewLevel != null && SableCoordinates.isPlotChunk(viewLevel, pos.x, pos.z)) return pos;
         return new ChunkPos(frame.chunkX(pos.x), frame.chunkZ(pos.z));
     }
 

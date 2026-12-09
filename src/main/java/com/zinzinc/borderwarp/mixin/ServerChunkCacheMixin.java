@@ -2,6 +2,7 @@ package com.zinzinc.borderwarp.mixin;
 
 import com.zinzinc.borderwarp.world.MirrorChunks;
 import com.zinzinc.borderwarp.Topology;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
@@ -23,8 +24,8 @@ public abstract class ServerChunkCacheMixin {
             "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;",
             "getChunkNow", "getChunkFutureMainThread", "hasChunk"},
             at = @At("HEAD"), argsOnly = true, ordinal = 0)
-    private int borderwarp$canonicalX(int x) {
-        var bounds = Topology.bounds(level);
+    private int borderwarp$canonicalX(int x, @Local(argsOnly = true, ordinal = 1) int z) {
+        var bounds = Topology.chunkBounds(level, x, z);
         return bounds == null ? x : bounds.chunkX(x);
     }
 
@@ -32,8 +33,8 @@ public abstract class ServerChunkCacheMixin {
             "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;",
             "getChunkNow", "getChunkFutureMainThread", "hasChunk"},
             at = @At("HEAD"), argsOnly = true, ordinal = 1)
-    private int borderwarp$canonicalZ(int z) {
-        var bounds = Topology.bounds(level);
+    private int borderwarp$canonicalZ(int z, @Local(argsOnly = true, ordinal = 0) int x) {
+        var bounds = Topology.chunkBounds(level, x, z);
         return bounds == null ? z : bounds.chunkZ(z);
     }
 

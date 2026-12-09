@@ -1,6 +1,7 @@
 package com.zinzinc.borderwarp;
 
 import com.zinzinc.borderwarp.network.TopologyPayload;
+import com.zinzinc.borderwarp.compat.SableCoordinates;
 import com.zinzinc.borderwarp.world.WrapBounds;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -20,10 +21,23 @@ public final class Topology {
     private static volatile Settings server = Settings.DISABLED;
     private static volatile Settings client = Settings.DISABLED;
 
+
     @Nullable
     public static WrapBounds bounds(Level level) {
         Settings settings = level.isClientSide ? client : server;
         return settings.applies(level.dimension().location()) ? settings.bounds() : null;
+    }
+
+    @Nullable
+    public static WrapBounds bounds(Level level, double x, double z) {
+        var bounds = bounds(level);
+        return bounds == null || SableCoordinates.isPlot(level, x, z) ? null : bounds;
+    }
+
+    @Nullable
+    public static WrapBounds chunkBounds(Level level, int x, int z) {
+        var bounds = bounds(level);
+        return bounds == null || SableCoordinates.isPlotChunk(level, x, z) ? null : bounds;
     }
 
     public static Settings server() { return server; }
@@ -32,13 +46,14 @@ public final class Topology {
     public static void clearClient() { client = Settings.DISABLED; }
 
     public static BlockPos canonical(Level level, BlockPos pos) {
-        WrapBounds bounds = bounds(level);
+        WrapBounds bounds = bounds(level, pos.getX(), pos.getZ());
         if (bounds == null || bounds.contains(pos.getX(), pos.getZ())) return pos;
         return new BlockPos(bounds.blockX(pos.getX()), pos.getY(), bounds.blockZ(pos.getZ()));
     }
 
     public static Vec3 nearest(Level level, Vec3 position, Vec3 reference) {
-        WrapBounds bounds = bounds(level);
+        WrapBounds bounds = bounds(level, position.x, position.z);
+        if (bounds != null && SableCoordinates.isPlot(level, reference.x, reference.z)) return position;
         return bounds == null ? position : new Vec3(bounds.nearestX(position.x, reference.x), position.y, bounds.nearestZ(position.z, reference.z));
     }
 

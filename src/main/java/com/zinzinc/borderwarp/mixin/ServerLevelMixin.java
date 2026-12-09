@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelMixin {
     @Unique private void borderwarp$normalizeJoining(Entity entity) {
-        var bounds = Topology.bounds((ServerLevel) (Object) this);
+        var bounds = Topology.bounds((ServerLevel) (Object) this, entity.getX(), entity.getZ());
         if (bounds != null && Double.isFinite(entity.getX()) && Double.isFinite(entity.getZ())
                 && !bounds.contains(entity.getX(), entity.getZ())) {
             // 注册前归一，避免先把实体放进越界的空间索引再搬回。不是实体传送。

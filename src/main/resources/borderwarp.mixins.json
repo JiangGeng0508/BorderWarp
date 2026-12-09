@@ -2,8 +2,16 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.zinzinc.borderwarp.mixin",
+  "plugin": "com.zinzinc.borderwarp.compat.VoxyMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "compat.sable.SableLevelAcceleratorMixin",
+    "compat.sable.SableAssemblyMixin",
+    "compat.sable.SablePhysicsMixin",
+    "compat.sable.SablePhysicsTicketsMixin",
+    "compat.sable.SableGizmoMixin",
+    "compat.sable.SableTrackingMixin",
+    "compat.simulated.PhysicsStaffDragMixin",
     "ChunkPacketAccessor",
     "LevelMixin",
     "LevelAccessorMixin",
@@ -24,6 +32,9 @@
     "TrackedEntityMixin"
   ],
   "client": [
+    "compat.sable.SableClientSubLevelMixin",
+    "compat.sable.SableInterpolatorMixin",
+    "client.SectionBlocksUpdatePacketMixin",
     "client.ClientPacketListenerMixin",
     "client.ClientWorldPacketMixin",
     "client.ClientEffectPacketMixin",

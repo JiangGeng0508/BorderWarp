@@ -49,6 +49,8 @@ refreshTicks = 100
 
 供其它模组适配的入口是 `Topology.bounds(level)`、`Topology.canonical(level, pos)` 和 `Topology.nearest(level, position, reference)`。
 
+Sable 的子世界方块存放在同一 `Level` 的专用坐标区域。BorderWarp 通过容器的 `inBounds` 识别整个保留区（包含尚未分配的地块），保留区内的方块、计划刻、区块、实体位置和网络坐标使用原始地块地址。组装边界外显示的地形时，Sable 从对应的真实区块读取方块和箱子，清除原方块后也向该区块发送更新。跨缝移动时服务端归一子世界的世界坐标，客户端在玩家附近的映像中插值。已加载的真实区块可以沿用相邻周期映像的 tick 范围，使法杖拖拽时子世界保持激活。
+
 完整文件清单、已核实的 official 映射、构建和 Mixin 配置片段、已知风险与自动化验证清单见 [核心框架说明](docs/wrapping-core.md)。坐标分层背景见 [代码逻辑说明](docs/architecture.md)。
 
 ## 构建与验证
@@ -62,6 +64,10 @@ refreshTicks = 100
 ```
 
 `build` 运行纯坐标测试；`runGameTestServer -PwithGameTests` 在真实服务端验证跨界读写、方块实体坐标、计划刻、乘客状态、交互距离和网络包。测试代码及测试结构位于单独的 `gametest` source set，不进入发布 jar。GameTest 默认在随机世界坐标生成结构，因此测试仅在同步断言期间启用各自的局部拓扑。
+
+Sable 2.0.6 的真实组装回归可运行 `./gradlew.bat runGameTestServer '-PsableJar=实际的Sable模组路径.jar'`，验证边界外组装后的方块、箱子物品、地块计划刻，以及真实区块与原版边界外区块的隔离。客户端回归运行 `./gradlew.bat runClient -PsmokeTest -PsableAssemblyTest`，需先将 Sable 放入 `run-smoke-client/mods`。它验证真实组装与子世界追踪、客户端方块和箱子到达，以及三个显示偏移下的单方块和区段更新。成功标记为 `SABLE ASSEMBLY COMPLETE PASS`，截图为 `run-smoke-client/screenshots/sable-assembly.png`。
+
+跨缝移动回归使用 `./gradlew.bat runClient -PsmokeTest -PsableSeamTest`，需在 `run-smoke-client/mods` 安装 Sable 和包含 Simulated 的航空学整合包及其依赖。它在 X=130 组装子世界，检查四边、四角及三个显示周期的插值和渲染包围盒，再通过创意物理法杖的服务端入口往返拖过 X=128，核对两端的实例与落点。成功标记为 `SABLE SEAM COMPLETE PASS`。
 
 可重现的客户端烟雾测试：
 

@@ -35,6 +35,7 @@ bin/
 ### Minecraft Modding ###
 run/
 run-gametest/
+run-sable-gametest/
 run-smoke-client/
 !**/src/**/run/
 **/src/generated/**/.cache/

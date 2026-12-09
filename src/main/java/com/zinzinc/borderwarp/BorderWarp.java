@@ -19,6 +19,7 @@ public final class BorderWarp {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public BorderWarp(IEventBus modBus, ModContainer container) {
+        com.zinzinc.borderwarp.compat.SableCoordinates.install();
         container.registerConfig(ModConfig.Type.SERVER, BoundaryConfig.SPEC);
         modBus.addListener(BorderWarp::registerPayloads);
         NeoForge.EVENT_BUS.register(new WarpServer());

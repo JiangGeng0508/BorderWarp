@@ -24,7 +24,7 @@ public abstract class EntityPositionMixin {
         // NeoForge clears isAddedToLevel on tracking end even while the entity remains
         // registered. The section-manager callback survives that visibility transition.
         if (!(entity.level() instanceof ServerLevel) || levelCallback == EntityInLevelCallback.NULL) return;
-        var bounds = Topology.bounds(entity.level());
+        var bounds = Topology.bounds(entity.level(), x, z);
         if (bounds == null || !Double.isFinite(x) || !Double.isFinite(z) || bounds.contains(x, z)) return;
         // floor 模运算支持单次跨过多个周期；X/Z 分别归一，自然覆盖四角，Y 原样保留。
         double wrappedX = bounds.wrapX(x), wrappedZ = bounds.wrapZ(z);

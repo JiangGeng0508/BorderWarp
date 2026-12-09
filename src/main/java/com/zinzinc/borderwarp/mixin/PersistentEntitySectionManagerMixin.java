@@ -15,7 +15,7 @@ public abstract class PersistentEntitySectionManagerMixin {
     @Inject(method = "addEntityWithoutEvent", at = @At("HEAD"))
     private void borderwarp$normalizeBeforeRegistration(EntityAccess access, boolean loaded, CallbackInfoReturnable<Boolean> cir) {
         if (!(access instanceof Entity entity) || !(entity.level() instanceof ServerLevel)) return;
-        var bounds = Topology.bounds(entity.level());
+        var bounds = Topology.bounds(entity.level(), entity.getX(), entity.getZ());
         if (bounds != null && Double.isFinite(entity.getX()) && Double.isFinite(entity.getZ())
                 && !bounds.contains(entity.getX(), entity.getZ())) {
             // Generated/deserialized entities bypass ServerLevel.addEntity. Normalize before

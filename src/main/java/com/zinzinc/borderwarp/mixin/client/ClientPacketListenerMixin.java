@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.zinzinc.borderwarp.client.ClientImages;
 import com.zinzinc.borderwarp.client.ClientView;
+import com.zinzinc.borderwarp.client.EntityImageAccess;
 import com.zinzinc.borderwarp.Topology;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.Minecraft;
@@ -55,6 +56,12 @@ public abstract class ClientPacketListenerMixin {
     @WrapOperation(method = {"handleMoveEntity", "handleTeleportEntity"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;lerpTo(DDDFFI)V"))
     private void borderwarp$entityInterpolation(Entity entity, double x, double y, double z, float yaw, float pitch, int steps, Operation<Void> original) {
+        // Living entities and boats project their stored targets in lerpTo itself. Keep the
+        // wire coordinates intact for Sable's sublevel dispatch before that final write.
+        if (entity instanceof EntityImageAccess) {
+            original.call(entity, x, y, z, yaw, pitch, steps);
+            return;
+        }
         var image = Topology.nearest(entity.level(), new Vec3(x, y, z), entity.position());
         original.call(entity, image.x, image.y, image.z, yaw, pitch, steps);
     }

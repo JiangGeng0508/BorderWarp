@@ -39,6 +39,7 @@ public final class WarpSmokeFixture {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!Boolean.getBoolean("borderwarp.smokeTest")) return;
+        if (Boolean.getBoolean("borderwarp.sableAssemblyTest")) return;
         subject = (ServerPlayer) event.getEntity();
         var level = subject.serverLevel();
         for (int x = 112; x < 144; x++) for (int z = -8; z <= 8; z++) {

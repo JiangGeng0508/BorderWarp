@@ -33,7 +33,7 @@ public abstract class ChunkMapMixin {
 
     @Inject(method = "save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z", at = @At("HEAD"), cancellable = true)
     private void borderwarp$neverPersistImages(ChunkAccess chunk, CallbackInfoReturnable<Boolean> cir) {
-        var bounds = Topology.bounds(level);
+        var bounds = Topology.chunkBounds(level, chunk.getPos().x, chunk.getPos().z);
         if (bounds != null && !bounds.containsChunk(chunk.getPos().x, chunk.getPos().z)) {
             // 原版生成邻居可能临时存在，但绝不把边界外地形快照写入 region 文件。
             chunk.setUnsaved(false);

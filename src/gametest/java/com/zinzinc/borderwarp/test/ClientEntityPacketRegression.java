@@ -35,11 +35,80 @@ public final class ClientEntityPacketRegression {
             }
             client.player.setPos(-4, 200, 0);
             checkPacketContinuity(client);
+            for (int offset : new int[]{0, 256, -512}) {
+                checkNearbyMovement(client, 1, offset);
+                checkNearbyMovement(client, -1, offset);
+                checkDirectInterpolation(client, EntityType.SHEEP, offset);
+                checkDirectInterpolation(client, EntityType.BOAT, offset);
+            }
         } finally {
             client.player.setPos(playerPosition);
             ClientImages.updateImages();
         }
-        BorderWarp.LOGGER.info("ENTITY PACKETS PASS: interior X/Z targets in both directions and 3 display frames, rotation-only packets, seam teleports and relative codec continuity");
+        BorderWarp.LOGGER.info("ENTITY PACKETS PASS: interior and nearby X/Z movement in both directions and 3 display frames, rotation-only packets, seam teleports, direct mob/boat interpolation and relative codec continuity");
+    }
+
+    private static void checkDirectInterpolation(Minecraft client, EntityType<?> type, int offset) {
+        int id = -10002;
+        client.player.setPos(125 + offset, 200, 125 + offset);
+        client.getConnection().handleAddEntity(new ClientboundAddEntityPacket(id, UUID.randomUUID(),
+                127.5, 200, 127.5, 0, 0, type, 0, Vec3.ZERO, 0));
+        Entity entity = client.level.getEntity(id);
+        try {
+            Vec3 position = entity.position(), codec = entity.getPositionCodec().getBase();
+            // Sable calls lerpTo directly instead of chaining the packet listener wrapper.
+            entity.lerpTo(-127.5, 201, -127.5, 30, 15, 3);
+            position(position, entity.position(), "direct interpolation moved current image");
+            close(128.5 + offset, entity.lerpTargetX(), "direct interpolation X target");
+            close(128.5 + offset, entity.lerpTargetZ(), "direct interpolation Z target");
+            close(201, entity.lerpTargetY(), "direct interpolation Y target");
+            close(30, entity.lerpTargetYRot(), "direct interpolation yaw");
+            close(15, entity.lerpTargetXRot(), "direct interpolation pitch");
+            position(codec, entity.getPositionCodec().getBase(), "direct interpolation modified wire codec");
+        } finally {
+            client.level.removeEntity(id, Entity.RemovalReason.DISCARDED);
+        }
+    }
+
+    private static void checkNearbyMovement(Minecraft client, int direction, int offset) {
+        int id = -10003;
+        var bounds = Topology.bounds(client.level);
+        var connection = client.getConnection();
+        client.player.setPos(125 * direction + offset, 200, 125 * direction + offset);
+        connection.handleAddEntity(new ClientboundAddEntityPacket(id, UUID.randomUUID(),
+                127.5 * direction, 200, 127.5 * direction, 0, 0, EntityType.SHEEP, 0, Vec3.ZERO, 0));
+        Entity mob = client.level.getEntity(id);
+        Entity serverMob = EntityType.SHEEP.create(client.level);
+        serverMob.setId(id);
+        try {
+            mob.setNoGravity(true);
+            for (int update = 1; update <= 16; update++) {
+                double target = (127.5 + update * 0.25) * direction;
+                double wire = bounds.wrapX(target);
+                if (Math.abs(wire - mob.getPositionCodec().getBase().x) > 8) {
+                    serverMob.setPos(wire, 200, wire);
+                    connection.handleTeleportEntity(new ClientboundTeleportEntityPacket(serverMob));
+                } else {
+                    short delta = (short)(1024 * direction);
+                    connection.handleMoveEntity(new ClientboundMoveEntityPacket.Pos(id, delta, (short)0, delta, false));
+                }
+                connection.handleMoveEntity(new ClientboundMoveEntityPacket.Rot(id, (byte)update, (byte)0, false));
+                for (int tick = 0; tick < 3; tick++) {
+                    ClientImages.updateImages();
+                    Vec3 before = mob.position();
+                    client.level.tickNonPassenger(mob);
+                    if (mob.position().distanceTo(before) > 0.2)
+                        throw new AssertionError("nearby mob jumped: " + before + " -> " + mob.position());
+                    if (Math.abs(mob.xOld - mob.getX()) > 0.2 || Math.abs(mob.zOld - mob.getZ()) > 0.2)
+                        throw new AssertionError("nearby mob render history jumped");
+                }
+                close(target + offset, mob.getX(), "nearby mob X position");
+                close(target + offset, mob.getZ(), "nearby mob Z position");
+                close(wire, mob.getPositionCodec().getBase().x, "nearby mob wire codec");
+            }
+        } finally {
+            client.level.removeEntity(id, Entity.RemovalReason.DISCARDED);
+        }
     }
 
     private static void checkInteriorPackets(Minecraft client, int direction, int offset) {

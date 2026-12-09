@@ -24,7 +24,7 @@ public abstract class PathNavigationRegionMixin implements WrapRegionAccess {
 
     @Inject(method = "getChunk(II)Lnet/minecraft/world/level/chunk/ChunkAccess;", at = @At("HEAD"), cancellable = true)
     private void borderwarp$realOppositeChunk(int x, int z, CallbackInfoReturnable<ChunkAccess> cir) {
-        var bounds = Topology.bounds(level);
+        var bounds = Topology.chunkBounds(level, x, z);
         if (level.isClientSide || bounds == null || bounds.containsChunk(x, z)) return;
         // 返回对侧真实区块，不能把映像 ChunkPos 填进真实 ChunkAccess，更不能改其位置。
         // 原型选择同步确保 FULL；生产版应提前用受限 ticket 预热 AI 需要的对侧区域。

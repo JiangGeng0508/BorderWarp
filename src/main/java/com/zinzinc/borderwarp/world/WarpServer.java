@@ -66,7 +66,7 @@ public final class WarpServer {
     public void entityTick(EntityTickEvent.Post event) {
         Entity entity = event.getEntity();
         if (!(entity.level() instanceof ServerLevel) || entity.isRemoved()) return;
-        WrapBounds bounds = Topology.bounds(entity.level());
+        WrapBounds bounds = Topology.bounds(entity.level(), entity.getX(), entity.getZ());
         if (bounds == null || bounds.contains(entity.getX(), entity.getZ())) return;
         // 正常路径在 setPosRaw 写入前归一；只有其他模组绕过该入口时才会到这里。
         BorderWarp.LOGGER.warn("BorderWarp fallback: {} ({}) bypassed position normalization at [{}, {}, {}]",
@@ -76,7 +76,7 @@ public final class WarpServer {
 
     private static void wrapEntity(Entity root) {
         if (!(root.level() instanceof ServerLevel level) || root.isRemoved()) return;
-        WrapBounds bounds = Topology.bounds(level);
+        WrapBounds bounds = Topology.bounds(level, root.getX(), root.getZ());
         if (bounds == null || bounds.contains(root.getX(), root.getZ())) return;
         double dx = bounds.wrapX(root.getX()) - root.getX();
         double dz = bounds.wrapZ(root.getZ()) - root.getZ();

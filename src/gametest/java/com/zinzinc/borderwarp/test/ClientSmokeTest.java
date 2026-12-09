@@ -42,6 +42,8 @@ public final class ClientSmokeTest {
         }
         if (minecraft.level == null || minecraft.player == null || minecraft.gameMode == null) return;
         if (minecraft.screen != null) return;
+        if (Boolean.getBoolean("borderwarp.sableSeamTest")) { SableSeamSmoke.tick(minecraft); return; }
+        if (Boolean.getBoolean("borderwarp.sableAssemblyTest")) { SableAssemblySmoke.tick(minecraft); return; }
         if (phase == 0 && Topology.bounds(minecraft.level) != null
                 && minecraft.level.getBlockState(new BlockPos(125, 150, 0)).is(Blocks.LIGHT_BLUE_CONCRETE)
                 && Math.abs(minecraft.player.getY() - 151) < 0.1

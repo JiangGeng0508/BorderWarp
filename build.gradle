@@ -63,6 +63,13 @@ neoForge {
     runs {
         client {
             client()
+            if (providers.gradleProperty('sableAssemblyTest').isPresent()) {
+                systemProperty 'borderwarp.sableAssemblyTest', 'true'
+            }
+            if (providers.gradleProperty('sableSeamTest').isPresent()) {
+                systemProperty 'borderwarp.sableAssemblyTest', 'true'
+                systemProperty 'borderwarp.sableSeamTest', 'true'
+            }
             if (providers.gradleProperty('smokeTest').isPresent()) {
                 systemProperty 'borderwarp.smokeTest', 'true'
                 gameDirectory = project.layout.projectDirectory.dir('run-smoke-client')
@@ -87,6 +94,10 @@ neoForge {
             }
             sourceSet = sourceSets.gametest
             gameDirectory = project.layout.projectDirectory.dir('run-gametest')
+            if (providers.gradleProperty('sableJar').isPresent()) {
+                gameDirectory = project.layout.projectDirectory.dir('run-sable-gametest')
+                systemProperty 'borderwarp.requireSableTest', 'true'
+            }
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
@@ -121,13 +132,27 @@ neoForge {
         // multi mod projects should define one per mod
         "${mod_id}" {
             sourceSet(sourceSets.main)
-            if (providers.gradleProperty('withGameTests').isPresent() || providers.gradleProperty('smokeTest').isPresent()) {
+            if (providers.gradleProperty('withGameTests').isPresent() || providers.gradleProperty('smokeTest').isPresent()
+                    || providers.gradleProperty('sableJar').isPresent()) {
                 sourceSet(sourceSets.gametest)
             }
         }
     }
 }
 neoForge.addModdingDependenciesTo(sourceSets.gametest)
+
+// Optional real Sable assembly regression; the jar is never a published dependency.
+if (providers.gradleProperty('sableJar').isPresent()) {
+    def sableTestJar = file(providers.gradleProperty('sableJar').get())
+    def prepareSableTest = tasks.register('prepareSableTestMod', Copy) {
+        from(sableTestJar)
+        into(layout.projectDirectory.dir('run-sable-gametest/mods'))
+        doFirst {
+            if (!sableTestJar.isFile()) throw new GradleException("Sable test jar not found: ${sableTestJar}")
+        }
+    }
+    tasks.named('runGameTestServer').configure { dependsOn(prepareSableTest) }
+}
 
 // Sets up a dependency configuration called 'localRuntime'.
 // This configuration should be used instead of 'runtimeOnly' to declare

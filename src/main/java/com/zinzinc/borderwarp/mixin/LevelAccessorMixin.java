@@ -1,6 +1,7 @@
 package com.zinzinc.borderwarp.mixin;
 
 import com.zinzinc.borderwarp.Topology;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
@@ -20,14 +21,14 @@ public interface LevelAccessorMixin {
     }
 
     @ModifyVariable(method = "hasChunk", at = @At("HEAD"), argsOnly = true, ordinal = 0)
-    private int borderwarp$loadedX(int x) {
-        WrapBounds bounds = (Object) this instanceof Level level && !level.isClientSide ? Topology.bounds(level) : null;
+    private int borderwarp$loadedX(int x, @Local(argsOnly = true, ordinal = 1) int z) {
+        WrapBounds bounds = (Object) this instanceof Level level && !level.isClientSide ? Topology.chunkBounds(level, x, z) : null;
         return bounds == null ? x : bounds.chunkX(x);
     }
 
     @ModifyVariable(method = "hasChunk", at = @At("HEAD"), argsOnly = true, ordinal = 1)
-    private int borderwarp$loadedZ(int z) {
-        WrapBounds bounds = (Object) this instanceof Level level && !level.isClientSide ? Topology.bounds(level) : null;
+    private int borderwarp$loadedZ(int z, @Local(argsOnly = true, ordinal = 0) int x) {
+        WrapBounds bounds = (Object) this instanceof Level level && !level.isClientSide ? Topology.chunkBounds(level, x, z) : null;
         return bounds == null ? z : bounds.chunkZ(z);
     }
 }

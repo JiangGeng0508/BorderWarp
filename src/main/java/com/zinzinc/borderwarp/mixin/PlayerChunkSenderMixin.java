@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class PlayerChunkSenderMixin {
     @Inject(method = "sendChunk", at = @At("HEAD"), cancellable = true)
     private static void borderwarp$hideOutside(ServerGamePacketListenerImpl connection, ServerLevel level, LevelChunk chunk, CallbackInfo ci) {
-        var bounds = Topology.bounds(level);
+        var bounds = Topology.chunkBounds(level, chunk.getPos().x, chunk.getPos().z);
         if (bounds != null && (!bounds.containsChunk(chunk.getPos().x, chunk.getPos().z)
                 || MirrorChunks.consumeRetained(connection.player, chunk.getPos()))) ci.cancel();
     }
