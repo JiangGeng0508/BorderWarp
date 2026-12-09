@@ -13,6 +13,7 @@
     "PlayerMixin",
     "EntityDistanceMixin",
     "EntityPositionMixin",
+    "PersistentEntitySectionManagerMixin",
     "ServerLevelMixin",
     "ServerPlayerMixin",
     "ServerMovementMixin",

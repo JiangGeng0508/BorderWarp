@@ -4,25 +4,16 @@ import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.world.MovementFrames;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.entity.EntityInLevelCallback;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Entity.class)
 public abstract class EntityPositionMixin {
-    @Inject(method = "onAddedToLevel", at = @At("TAIL"))
-    private void borderwarp$normalizeLoadedEntity(CallbackInfo ci) {
-        Entity entity = (Entity) (Object) this;
-        if (!(entity.level() instanceof ServerLevel)) return;
-        var bounds = Topology.bounds(entity.level());
-        if (bounds != null && Double.isFinite(entity.getX()) && Double.isFinite(entity.getZ())
-                && !bounds.contains(entity.getX(), entity.getZ())) {
-            // 区块反序列化/生成实体流可绕过 ServerLevel.addEntity；此时生成检查已经完成。
-            entity.setPos(bounds.wrapX(entity.getX()), entity.getY(), bounds.wrapZ(entity.getZ()));
-            entity.setOldPosAndRot();
-        }
-    }
+    @Shadow private EntityInLevelCallback levelCallback;
 
     // 1.21.1 官方映射：ServerPlayer 继承 Entity.setPosRaw，不能向子类注入不存在的方法。
     @Inject(method = "setPosRaw(DDD)V", at = @At("HEAD"), cancellable = true)
@@ -30,7 +21,9 @@ public abstract class EntityPositionMixin {
         Entity entity = (Entity) (Object) this;
         // 生成器在临时生物上执行生成条件查询，其坐标必须留在 WorldGenRegion 的邻居数组内。
         // 尚未加入世界的普通实体由 ServerLevelMixin 在正式注册时归一。
-        if (!(entity.level() instanceof ServerLevel) || !entity.isAddedToLevel()) return;
+        // NeoForge clears isAddedToLevel on tracking end even while the entity remains
+        // registered. The section-manager callback survives that visibility transition.
+        if (!(entity.level() instanceof ServerLevel) || levelCallback == EntityInLevelCallback.NULL) return;
         var bounds = Topology.bounds(entity.level());
         if (bounds == null || !Double.isFinite(x) || !Double.isFinite(z) || bounds.contains(x, z)) return;
         // floor 模运算支持单次跨过多个周期；X/Z 分别归一，自然覆盖四角，Y 原样保留。
