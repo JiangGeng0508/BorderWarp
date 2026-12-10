@@ -4,7 +4,12 @@ import com.zinzinc.borderwarp.BoundaryConfig;
 import com.zinzinc.borderwarp.BorderWarp;
 import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.mixin.ChunkPacketAccessor;
-import java.util.ArrayList;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,48 +35,87 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 /** Sends transient vanilla chunk images. Mirror chunks never enter the server's chunk store. Server thread only. */
 public final class MirrorChunks {
     private static final TicketType<ChunkPos> TICKET = TicketType.create("borderwarp_mirror", Comparator.comparingLong(ChunkPos::toLong));
-    private static final Map<ServerLevel, Map<Long, Source>> SOURCES = new IdentityHashMap<>();
+    private static final Map<ServerLevel, Long2ObjectMap<Source>> SOURCES = new IdentityHashMap<>();
     private static final Map<UUID, View> VIEWS = new HashMap<>();
 
-    private static final class Source {
-        final CompletableFuture<ChunkResult<ChunkAccess>> future;
+    static final class Source {
+        private CompletableFuture<ChunkResult<ChunkAccess>> future;
+        private long retryAt;
+        private int retryDelay = 20;
         long revision;
-        Source(CompletableFuture<ChunkResult<ChunkAccess>> future) { this.future = future; }
+
+        void start(CompletableFuture<ChunkResult<ChunkAccess>> future, long now) {
+            this.future = future;
+            retryAt = now + retryDelay;
+            retryDelay = Math.min(200, retryDelay * 2);
+        }
+
+        boolean pending() { return !future.isDone(); }
+
+        boolean shouldRetry(long now) { return now >= retryAt && !pending() && chunk() == null; }
+
         LevelChunk chunk() {
-            if (!future.isDone() || future.isCompletedExceptionally()) return null;
-            return future.getNow(null).orElse(null) instanceof LevelChunk chunk ? chunk : null;
+            if (pending() || future.isCompletedExceptionally()) return null;
+            var result = future.getNow(null);
+            return result != null && result.orElse(null) instanceof LevelChunk chunk ? chunk : null;
         }
     }
+
     private record Sent(long revision, long time) {}
-    private static final class View {
-        final ServerLevel level;
-        final Map<Long, Sent> sent = new HashMap<>();
-        final Set<Long> retained = new HashSet<>();
-        boolean rebased;
-        java.util.List<ChunkPos> queuedImages = java.util.List.of();
-        View(ServerLevel level) { this.level = level; }
+    private record Image(ChunkPos position, ChunkPos source, long key, long sourceKey) {
+        Image(ChunkPos position, ChunkPos source) { this(position, source, position.toLong(), source.toLong()); }
     }
 
-    /** 原版发送队列以真实区块为键，不能区分同一来源的多个映像，因此维护每玩家独立视图队列。 */
-    public static void queue(ServerPlayer player) {
-        WrapBounds bounds = Topology.bounds(player.level());
-        if (bounds == null) return;
-        View view = VIEWS.computeIfAbsent(player.getUUID(), ignored -> new View(player.serverLevel()));
-        int radius = Math.clamp(Math.min(player.server.getPlayerList().getViewDistance(), player.requestedViewDistance()), 2, 32);
-        // After a wrap, raw vanilla subscriptions can overlap the previous view while
-        // referring to a different continuous client image. Fill canonical holes too.
-        view.queuedImages = ChunkImages.around(bounds, player.chunkPosition(), radius, view.rebased);
+    static final class View {
+        final ServerLevel level;
+        final Long2ObjectLinkedOpenHashMap<Sent> sent = new Long2ObjectLinkedOpenHashMap<>();
+        final LongSet retained = new LongOpenHashSet();
+        final Long2ObjectLinkedOpenHashMap<Image> images = new Long2ObjectLinkedOpenHashMap<>();
+        boolean rebased;
+        private WrapBounds bounds;
+        private ChunkPos center;
+        private int radius;
+
+        View(ServerLevel level) { this.level = level; }
+
+        boolean update(WrapBounds bounds, ChunkPos center, int radius) {
+            if (bounds.equals(this.bounds) && center.equals(this.center) && radius == this.radius) return false;
+            this.bounds = bounds;
+            this.center = center;
+            this.radius = radius;
+            // After a wrap, fill canonical holes as well as opposite-side images.
+            var positions = ChunkImages.around(bounds, center, radius, rebased);
+            positions.sort(Comparator.comparingInt(center::distanceSquared));
+            images.clear();
+            for (ChunkPos position : positions) {
+                var image = new Image(position, new ChunkPos(bounds.chunkX(position.x), bounds.chunkZ(position.z)));
+                images.put(image.key, image);
+            }
+            retained.removeIf((long key) -> {
+                var pos = new ChunkPos(key);
+                return !ChunkTrackingView.isWithinDistance(center.x, center.z, radius, pos.x, pos.z, true);
+            });
+            return true;
+        }
+    }
+
+    private static View viewFor(ServerPlayer player) {
+        View view = VIEWS.get(player.getUUID());
+        if (view != null && view.level == player.level()) return view;
+        view = new View(player.serverLevel());
+        VIEWS.put(player.getUUID(), view);
+        return view;
     }
 
     public static void sentCanonical(ServerPlayer player, ChunkPos pos) {
         if (Topology.bounds(player.level()) == null) return;
-        View view = VIEWS.computeIfAbsent(player.getUUID(), ignored -> new View(player.serverLevel()));
+        View view = viewFor(player);
         view.retained.add(pos.toLong());
         view.sent.remove(pos.toLong());
     }
 
     public static void dirty(ServerLevel level, BlockPos pos) {
-        Map<Long, Source> sources = SOURCES.get(level);
+        Long2ObjectMap<Source> sources = SOURCES.get(level);
         if (sources == null) return;
         Source source = sources.get(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
         if (source != null) source.revision++;
@@ -91,13 +135,14 @@ public final class MirrorChunks {
     public static void rebase(ServerPlayer player, int dx, int dz) {
         var bounds = Topology.bounds(player.level());
         if (bounds == null) return;
-        View view = VIEWS.computeIfAbsent(player.getUUID(), ignored -> new View(player.serverLevel()));
+        View view = viewFor(player);
         view.rebased = true;
-        var known = new HashMap<>(view.sent);
+        view.bounds = null;
+        var known = new Long2ObjectLinkedOpenHashMap<>(view.sent);
         long now = player.level().getGameTime();
-        var sources = SOURCES.getOrDefault(player.serverLevel(), Map.of());
+        var sources = SOURCES.get(player.serverLevel());
         for (long key : view.retained) {
-            var source = sources.get(key);
+            var source = sources == null ? null : sources.get(key);
             known.putIfAbsent(key, new Sent(source == null ? 0 : source.revision, now));
         }
         // Only actual sends prove client knowledge. A vanilla subscription can still
@@ -121,98 +166,119 @@ public final class MirrorChunks {
     }
 
     public static void tick(MinecraftServer server) {
-        Map<ServerLevel, Set<Long>> wantedSources = new IdentityHashMap<>();
+        Map<ServerLevel, LongSet> wantedSources = new IdentityHashMap<>();
         Set<UUID> online = new HashSet<>();
+        int budget = BoundaryConfig.CHUNKS_PER_TICK.get();
+        int refreshTicks = BoundaryConfig.REFRESH_TICKS.get();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             online.add(player.getUUID());
             ServerLevel level = player.serverLevel();
             WrapBounds bounds = Topology.bounds(level);
             if (bounds == null) { forget(player); continue; }
-            View view = VIEWS.computeIfAbsent(player.getUUID(), ignored -> new View(level));
-            if (view.level != level) {
-                forget(player);
-                view = new View(level);
-                VIEWS.put(player.getUUID(), view);
-            }
+            View view = viewFor(player);
             int radius = Math.clamp(Math.min(server.getPlayerList().getViewDistance(), player.requestedViewDistance()), 2, 32);
-            ChunkPos center = player.chunkPosition();
-            view.retained.removeIf(key -> {
-                var pos = new ChunkPos(key);
-                return !ChunkTrackingView.isWithinDistance(center.x, center.z, radius, pos.x, pos.z, true);
-            });
-            queue(player);
-            var images = new ArrayList<>(view.queuedImages);
-            View currentView = view;
-            images.sort(Comparator.<ChunkPos>comparingLong(pos -> {
-                Sent sent = currentView.sent.get(pos.toLong());
-                return sent == null ? Long.MIN_VALUE : sent.time;
-            }).thenComparingInt(center::distanceSquared));
-            Set<Long> wantedImages = new HashSet<>();
-            Set<Long> wanted = wantedSources.computeIfAbsent(level, ignored -> new HashSet<>());
-            Map<Long, Source> sources = SOURCES.computeIfAbsent(level, ignored -> new HashMap<>());
+            if (view.update(bounds, player.chunkPosition(), radius)) {
+                view.sent.keySet().removeIf((long key) -> {
+                    if (view.images.containsKey(key)) return false;
+                    player.connection.send(new ClientboundForgetLevelChunkPacket(new ChunkPos(key)));
+                    return true;
+                });
+            }
+            LongSet wanted = wantedSources.computeIfAbsent(level, ignored -> new LongOpenHashSet());
+            var sources = SOURCES.computeIfAbsent(level, ignored -> new Long2ObjectOpenHashMap<>());
             int loads = 0, sends = 0;
-            long pending = sources.values().stream().filter(source -> !source.future.isDone()).count();
+            long pending = sources.values().stream().filter(Source::pending).count();
             long now = level.getGameTime();
-            for (ChunkPos image : images) {
-                wantedImages.add(image.toLong());
-                if (bounds.containsChunk(image.x, image.z) && view.retained.contains(image.toLong())) continue;
-                ChunkPos canonical = new ChunkPos(bounds.chunkX(image.x), bounds.chunkZ(image.z));
-                wanted.add(canonical.toLong());
-                Source source = sources.get(canonical.toLong());
-                if (source == null && loads < BoundaryConfig.CHUNKS_PER_TICK.get() && pending < 64) {
-                    // FULL futures are polled on later ticks; never join an unfinished generation job.
-                    level.getChunkSource().addRegionTicket(TICKET, canonical, 2, canonical);
-                    // 1.21.1 的 getChunkFuture 在主线程会 managedBlock；从工作线程调用才返回非阻塞 future。
-                    // ticket 仍在主线程添加，来源/订阅 map 也只在主线程访问。
-                    var ready = CompletableFuture.supplyAsync(() -> level.getChunkSource()
-                                    .getChunkFuture(canonical.x, canonical.z, ChunkStatus.FULL, true))
-                            .thenCompose(future -> future)
-                            .thenComposeAsync(result -> level.getChunkSource().getLightEngine()
-                                    .waitForPendingTasks(canonical.x, canonical.z).thenApply(ignored -> result), server);
-                    ready.whenComplete((result, error) -> {
-                        if (error != null) BorderWarp.LOGGER.error("Failed to prepare BorderWarp mirror source {} in {}",
-                                canonical, level.dimension().location(), error);
-                    });
-                    source = new Source(ready);
-                    sources.put(canonical.toLong(), source);
+            for (Image image : view.images.values()) {
+                if (image.key == image.sourceKey && view.retained.contains(image.key)) continue;
+                wanted.add(image.sourceKey);
+                Source source = sources.get(image.sourceKey);
+                if (loads < budget && pending < 64 && (source == null || source.shouldRetry(now))) {
+                    if (source == null) {
+                        level.getChunkSource().addRegionTicket(TICKET, image.source, 2, image.source);
+                        source = new Source();
+                        sources.put(image.sourceKey, source);
+                    }
+                    source.start(prepare(level, image.source), now);
                     loads++;
                     pending++;
                 }
-                if (source == null || sends >= BoundaryConfig.CHUNKS_PER_TICK.get()) continue;
+                if (source == null || sends >= budget || view.sent.containsKey(image.key)) continue;
                 LevelChunk chunk = source.chunk();
                 if (chunk == null) continue;
-                Sent sent = view.sent.get(image.toLong());
-                if (sent != null && sent.revision == source.revision && now - sent.time < BoundaryConfig.REFRESH_TICKS.get()) continue;
-                var packet = new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null);
-                ((ChunkPacketAccessor) packet).borderwarp$setX(image.x);
-                ((ChunkPacketAccessor) packet).borderwarp$setZ(image.z);
-                player.connection.send(packet);
-                view.sent.put(image.toLong(), new Sent(source.revision, now));
+                send(player, image.position, chunk);
+                view.sent.put(image.key, new Sent(source.revision, now));
                 sends++;
             }
-            var iterator = view.sent.keySet().iterator();
-            while (iterator.hasNext()) {
-                long key = iterator.next();
-                if (!wantedImages.contains(key)) {
-                    // The client's cache has already dropped out-of-range images when its center moves.
-                    player.connection.send(new ClientboundForgetLevelChunkPacket(new ChunkPos(key)));
-                    iterator.remove();
-                }
-            }
+            if (sends < budget) refresh(player, view, sources, budget - sends, refreshTicks, now);
         }
         VIEWS.keySet().retainAll(online);
         SOURCES.forEach((level, sources) -> {
-            Set<Long> wanted = wantedSources.getOrDefault(level, Set.of());
+            LongSet wanted = wantedSources.get(level);
             var iterator = sources.keySet().iterator();
             while (iterator.hasNext()) {
-                long key = iterator.next();
-                if (!wanted.contains(key)) {
+                long key = iterator.nextLong();
+                if (wanted == null || !wanted.contains(key)) {
                     ChunkPos pos = new ChunkPos(key);
                     level.getChunkSource().removeRegionTicket(TICKET, pos, 2, pos);
                     iterator.remove();
                 }
             }
         });
+    }
+
+    private static void refresh(ServerPlayer player, View view, Long2ObjectMap<Source> sources,
+            int budget, int refreshTicks, long now) {
+        // The send order is already oldest first. Move only refreshed entries to the end.
+        var refreshed = new LongArrayList();
+        var iterator = view.sent.long2ObjectEntrySet().fastIterator();
+        while (refreshed.size() < budget && iterator.hasNext()) {
+            var entry = iterator.next();
+            Image image = view.images.get(entry.getLongKey());
+            Source source = sources.get(image.sourceKey);
+            if (source == null) continue;
+            Sent sent = entry.getValue();
+            if (sent.revision == source.revision && now - sent.time < refreshTicks) continue;
+            LevelChunk chunk = source.chunk();
+            if (chunk == null) continue;
+            send(player, image.position, chunk);
+            entry.setValue(new Sent(source.revision, now));
+            refreshed.add(image.key);
+        }
+        for (int i = 0; i < refreshed.size(); i++) {
+            long key = refreshed.getLong(i);
+            view.sent.putAndMoveToLast(key, view.sent.get(key));
+        }
+    }
+
+    private static void send(ServerPlayer player, ChunkPos position, LevelChunk chunk) {
+        var packet = new ClientboundLevelChunkWithLightPacket(chunk, player.serverLevel().getLightEngine(), null, null);
+        ((ChunkPacketAccessor) packet).borderwarp$setX(position.x);
+        ((ChunkPacketAccessor) packet).borderwarp$setZ(position.z);
+        player.connection.send(packet);
+    }
+
+    private static CompletableFuture<ChunkResult<ChunkAccess>> prepare(ServerLevel level, ChunkPos canonical) {
+        // The 1.21.1 main-thread entry point blocks. Submit from a worker and poll later.
+        return CompletableFuture.supplyAsync(() -> level.getChunkSource()
+                        .getChunkFuture(canonical.x, canonical.z, ChunkStatus.FULL, true))
+                .thenCompose(future -> future)
+                .thenComposeAsync(result -> {
+                    if (result.orElse(null) instanceof LevelChunk) {
+                        return level.getChunkSource().getLightEngine().waitForPendingTasks(canonical.x, canonical.z)
+                                .thenApply(ignored -> result);
+                    }
+                    return CompletableFuture.completedFuture(result);
+                }, level.getServer())
+                .whenComplete((result, error) -> {
+                    if (error != null) {
+                        BorderWarp.LOGGER.warn("Failed to prepare BorderWarp mirror source {} in {}",
+                                canonical, level.dimension().location(), error);
+                    } else if (!(result.orElse(null) instanceof LevelChunk)) {
+                        BorderWarp.LOGGER.warn("BorderWarp mirror source {} in {} was unavailable: {}",
+                                canonical, level.dimension().location(), result.getError());
+                    }
+                });
     }
 
     public static void forget(ServerPlayer player) { VIEWS.remove(player.getUUID()); }

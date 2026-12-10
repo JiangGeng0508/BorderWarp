@@ -1,6 +1,8 @@
 package com.zinzinc.borderwarp.client.compat;
 
+import com.zinzinc.borderwarp.BorderWarp;
 import com.zinzinc.borderwarp.Topology;
+import com.zinzinc.borderwarp.compat.SableCoordinates;
 import com.zinzinc.borderwarp.compat.SableWorldAccess;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -11,9 +13,22 @@ import org.joml.Vector3d;
 
 /** A single continuous client image for every Sable pose, bounds and buffered sample. */
 public final class SableClientImages {
+    private static boolean bindingsFailed;
+
+    private static boolean available() {
+        if (bindingsFailed || !SableCoordinates.available()) return false;
+        try {
+            return Access.BUFFER != null;
+        } catch (LinkageError | RuntimeException error) {
+            bindingsFailed = true;
+            BorderWarp.LOGGER.warn("Disabling BorderWarp Sable client pose integration", error);
+            return false;
+        }
+    }
+
     public static Object snapshot(Object interpolator, Object pose) {
         var client = Minecraft.getInstance();
-        if (client.level == null || client.player == null || Topology.bounds(client.level) == null) return pose;
+        if (client.level == null || client.player == null || Topology.bounds(client.level) == null || !available()) return pose;
         Object copy = SableWorldAccess.copyPose(pose);
         Vec3 reference = client.player.position();
         List<?> buffer = buffer(interpolator);
@@ -29,7 +44,7 @@ public final class SableClientImages {
 
     public static void align(Object sublevel) {
         var client = Minecraft.getInstance();
-        if (client.level == null || client.player == null || Topology.bounds(client.level) == null) return;
+        if (client.level == null || client.player == null || Topology.bounds(client.level) == null || !available()) return;
         Object pose = SableWorldAccess.pose(sublevel);
         Vector3d pos = SableWorldAccess.position(pose);
         var image = Topology.nearest(client.level, new Vec3(pos.x, pos.y, pos.z), client.player.position());
@@ -51,7 +66,7 @@ public final class SableClientImages {
 
     public static void project(Object pose, Vec3 reference) {
         var client = Minecraft.getInstance();
-        if (client.level == null) return;
+        if (client.level == null || !available()) return;
         var pos = SableWorldAccess.position(pose);
         var image = Topology.nearest(client.level, new Vec3(pos.x, pos.y, pos.z), reference);
         pos.set(image.x, image.y, image.z);

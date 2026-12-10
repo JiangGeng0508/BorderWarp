@@ -63,10 +63,8 @@ public final class SableAssemblySmoke {
             BorderWarp.LOGGER.info("SABLE ASSEMBLY COMPLETE PASS: real server assembly, tracked client plot {}, block/chest delivery and updates in 3 view offsets", result.id());
             done = true;
             client.stop();
-        } catch (Throwable error) {
-            done = true;
-            BorderWarp.LOGGER.error("SABLE ASSEMBLY FAIL", error);
-            client.stop();
+        } catch (Exception | AssertionError error) {
+            throw new AssertionError("SABLE ASSEMBLY FAIL", error);
         }
     }
 

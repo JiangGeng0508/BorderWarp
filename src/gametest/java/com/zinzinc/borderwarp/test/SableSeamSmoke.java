@@ -144,8 +144,8 @@ public final class SableSeamSmoke {
             }
             BorderWarp.LOGGER.info("SABLE SEAM COMPLETE PASS: actual staff constraint crossed +128 in both directions, same client/server sublevel identity");
             done = true; client.stop();
-        } catch (Throwable error) {
-            done = true; BorderWarp.LOGGER.error("SABLE SEAM FAIL", error); client.stop();
+        } catch (Exception | AssertionError error) {
+            throw new AssertionError("SABLE SEAM FAIL", error);
         }
     }
 

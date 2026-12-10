@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(targets = "me.cortex.voxy.common.world.service.VoxelIngestService", remap = false)
 public abstract class VoxyIngestMixin {
     @Unique private static boolean borderwarp$reject(LevelChunk chunk) {
+        if (!VoxyCompatibility.active()) return false;
         if (chunk == null) return VoxyCompatibility.suspendRealCoordinates();
         return chunk.getLevel().isClientSide ? !Topology.clientReady() : Topology.bounds(chunk.getLevel()) != null;
     }

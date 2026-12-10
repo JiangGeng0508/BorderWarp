@@ -93,8 +93,7 @@ public final class ClientSmokeTest {
                 phase = 4; ticks = 0;
             } else if (++ticks > 400) {
                 minecraft.options.keyUp.setDown(false);
-                BorderWarp.LOGGER.error("SMOKE CLIENT FAIL: movement did not cross within 400 ticks");
-                phase = 4; ticks = 0;
+                throw new AssertionError("SMOKE CLIENT FAIL: movement did not cross within 400 ticks");
             }
         } else if (phase == 4) {
             if (++ticks == 40) Screenshot.grab(minecraft.gameDirectory, "after-crossing.png", minecraft.getMainRenderTarget(), message -> {});
@@ -102,19 +101,18 @@ public final class ClientSmokeTest {
                 minecraft.options.keyUp.setDown(true);
                 phase = 5; ticks = 0;
             } else if (ticks > 400) {
-                BorderWarp.LOGGER.error("SMOKE CLIENT FAIL: boat fixture not ready");
-                minecraft.stop();
+                throw new AssertionError("SMOKE CLIENT FAIL: boat fixture not ready");
             }
         } else if (phase == 5) {
             if (Topology.bounds(minecraft.level).wrapX(minecraft.player.getX()) < -120) {
                 minecraft.options.keyUp.setDown(false);
-                BorderWarp.LOGGER.info("SMOKE CLIENT {}: controlled boat crossed with passenger attached={}",
-                        minecraft.player.isPassenger() ? "PASS" : "FAIL", minecraft.player.isPassenger());
+                if (!minecraft.player.isPassenger())
+                    throw new AssertionError("SMOKE CLIENT FAIL: boat lost its passenger at the seam");
+                BorderWarp.LOGGER.info("SMOKE CLIENT PASS: controlled boat crossed with the passenger attached");
                 phase = 6; ticks = 0;
             } else if (++ticks > 400) {
                 minecraft.options.keyUp.setDown(false);
-                BorderWarp.LOGGER.error("SMOKE CLIENT FAIL: controlled boat did not cross");
-                phase = 6; ticks = 0;
+                throw new AssertionError("SMOKE CLIENT FAIL: controlled boat did not cross");
             }
         } else if (phase == 6) {
             if (++ticks == 40) Screenshot.grab(minecraft.gameDirectory, "boat-crossing.png", minecraft.getMainRenderTarget(), message -> {});

@@ -3,6 +3,7 @@ package com.zinzinc.borderwarp.mixin.compat.sable;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.zinzinc.borderwarp.Topology;
+import com.zinzinc.borderwarp.compat.SableCoordinates;
 import com.zinzinc.borderwarp.compat.SableWorldAccess;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
@@ -18,8 +19,12 @@ public abstract class SableGizmoMixin {
     @WrapOperation(method = "handle", at = @At(value = "INVOKE",
             target = "Ldev/ryanhcode/sable/api/physics/PhysicsPipeline;teleport(Ldev/ryanhcode/sable/api/physics/PhysicsPipelineBody;Lorg/joml/Vector3dc;Lorg/joml/Quaterniondc;)V"))
     private void borderwarp$gizmoWorldTarget(@Coerce Object pipeline, @Coerce Object body, Vector3dc pos, Quaterniondc rotation, Operation<Void> original) {
-        var bounds = Topology.bounds(SableWorldAccess.level(body));
-        Vector3dc target = bounds == null ? pos : new Vector3d(bounds.wrapX(pos.x()), pos.y(), bounds.wrapZ(pos.z()));
+        var bounds = SableCoordinates.available() ? Topology.bounds(SableWorldAccess.level(body)) : null;
+        Vector3dc target = pos;
+        if (bounds != null) {
+            var reference = SableWorldAccess.position(SableWorldAccess.pose(body));
+            target = new Vector3d(bounds.nearestX(pos.x(), reference.x), pos.y(), bounds.nearestZ(pos.z(), reference.z));
+        }
         original.call(pipeline, body, target, rotation);
     }
 }

@@ -2,6 +2,7 @@ package com.zinzinc.borderwarp.client.compat;
 
 import com.zinzinc.borderwarp.BorderWarp;
 import com.zinzinc.borderwarp.Topology;
+import com.zinzinc.borderwarp.compat.OptionalMod;
 import com.zinzinc.borderwarp.world.WrapBounds;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
@@ -11,34 +12,40 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.neoforged.fml.ModList;
 
 /** NeoVoxy 0.2.20 联动。无 Voxy 时不解析其类；不修改用户的 Voxy 配置文件。 */
 public final class VoxyCompatibility {
-    private static boolean installed;
+    private static volatile boolean installed;
     private static final ArrayDeque<ChunkPos> BACKFILL = new ArrayDeque<>();
     private static net.minecraft.client.multiplayer.ClientLevel backfillLevel;
 
     public static void install() {
-        installed = ModList.get().isLoaded("voxy");
-        if (installed) Topology.onClientUpdate(VoxyCompatibility::topologyChanged);
+        if (!OptionalMod.VOXY.isSupported()) return;
+        try {
+            installed = Access.INGEST != null;
+            Topology.onClientUpdate(VoxyCompatibility::topologyChanged);
+        } catch (LinkageError | RuntimeException error) {
+            disable(error);
+        }
     }
+
+    public static boolean active() { return installed; }
 
     public static boolean wrapped() {
         var level = Minecraft.getInstance().level;
-        return level != null && Topology.bounds(level) != null;
+        return installed && level != null && Topology.bounds(level) != null;
     }
 
-    public static boolean suspendRealCoordinates() { return !Topology.clientReady() || wrapped(); }
+    public static boolean suspendRealCoordinates() { return installed && (!Topology.clientReady() || wrapped()); }
 
     public static WrapBounds bounds(ResourceLocation dimension) {
         var settings = Topology.client();
-        return settings.applies(dimension) ? settings.bounds() : null;
+        return installed && settings.applies(dimension) ? settings.bounds() : null;
     }
 
     private static void topologyChanged(Topology.Settings previous, Topology.Settings next) {
         var minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return;
+        if (!installed || minecraft.level == null) return;
         var dimension = minecraft.level.dimension().location();
         WrapBounds before = previous.applies(dimension) ? previous.bounds() : null;
         WrapBounds after = next.applies(dimension) ? next.bounds() : null;
@@ -62,8 +69,8 @@ public final class VoxyCompatibility {
                 }
             }
             Access.FAR_HELLO.invoke(null);
-        } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException("BorderWarp could not initialize NeoVoxy 0.2.20 compatibility", error);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
+            disable(error);
         }
     }
 
@@ -80,25 +87,36 @@ public final class VoxyCompatibility {
             try {
                 if ((boolean) Access.INGEST.invoke(null, chunk)) submitted++;
                 else { BACKFILL.addLast(pos); return; } // 队列背压/用户暂时关闭摄取时，保留重试。
-            } catch (ReflectiveOperationException error) {
-                throw new IllegalStateException("BorderWarp could not ingest a NeoVoxy view chunk", error);
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
+                disable(error);
+                return;
             }
         }
     }
 
     public static void clear() { BACKFILL.clear(); backfillLevel = null; }
 
+    private static void disable(Throwable error) {
+        installed = false;
+        clear();
+        BorderWarp.LOGGER.warn("Disabling BorderWarp Voxy integration", error);
+    }
+
     private static final class Access {
         static final Method END, START, CREATE_RENDERER, INGEST, FAR_HELLO;
         static {
             try {
-                var session = Class.forName("me.cortex.voxy.client.ClientSessionEvents");
+                var session = type("me.cortex.voxy.client.ClientSessionEvents");
                 END = session.getMethod("sessionEnd");
                 START = session.getMethod("sessionStart");
-                CREATE_RENDERER = Class.forName("me.cortex.voxy.client.core.IGetVoxyRenderSystem").getMethod("voxy$createRenderer");
-                INGEST = Class.forName("me.cortex.voxy.common.world.service.VoxelIngestService").getMethod("tryAutoIngestChunk", LevelChunk.class);
-                FAR_HELLO = Class.forName("me.cortex.voxy.compat.far.FarEntityClient").getMethod("sendHello");
+                CREATE_RENDERER = type("me.cortex.voxy.client.core.IGetVoxyRenderSystem").getMethod("voxy$createRenderer");
+                INGEST = type("me.cortex.voxy.common.world.service.VoxelIngestService").getMethod("tryAutoIngestChunk", LevelChunk.class);
+                FAR_HELLO = type("me.cortex.voxy.compat.far.FarEntityClient").getMethod("sendHello");
             } catch (ReflectiveOperationException error) { throw new ExceptionInInitializerError(error); }
+        }
+
+        private static Class<?> type(String name) throws ClassNotFoundException {
+            return Class.forName(name, false, VoxyCompatibility.class.getClassLoader());
         }
     }
     private VoxyCompatibility() {}

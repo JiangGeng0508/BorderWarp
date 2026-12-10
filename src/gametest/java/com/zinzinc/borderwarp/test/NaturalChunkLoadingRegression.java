@@ -3,6 +3,7 @@ package com.zinzinc.borderwarp.test;
 import com.zinzinc.borderwarp.BorderWarp;
 import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.client.ClientView;
+import com.zinzinc.borderwarp.world.ViewOffset;
 import java.nio.file.Files;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -17,7 +18,8 @@ public final class NaturalChunkLoadingRegression {
     private static volatile long serverTicks, lastServerTick;
     private static int clientTicks;
     private static long started;
-    private static boolean flight;
+    private static ViewOffset flightStartOffset;
+    private static boolean crossed;
     private static volatile boolean completed;
 
     public static void startWatchdog(Minecraft client) {
@@ -27,9 +29,9 @@ public final class NaturalChunkLoadingRegression {
                 try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
                 long heartbeat = lastServerTick == 0 ? boot : lastServerTick;
                 if (System.nanoTime() - heartbeat > (lastServerTick == 0 ? 60L : 15L) * 1_000_000_000L) {
-                    dumpThreads(client);
                     BorderWarp.LOGGER.error("NATURAL CHUNKS FAIL: server stalled after {} ticks", serverTicks);
-                    Runtime.getRuntime().halt(2);
+                    try { dumpThreads(client); }
+                    finally { Runtime.getRuntime().halt(2); }
                 }
             }
         }, "Natural chunk regression watchdog");
@@ -64,8 +66,8 @@ public final class NaturalChunkLoadingRegression {
             throw new AssertionError("Server stopped ticking: " + serverTicks + " ticks; see server-stall-threads.txt");
         }
         if (client.level == null || client.player == null || client.screen != null) return;
-        if (serverTicks > 200 && !flight) {
-            flight = true;
+        if (serverTicks > 200 && flightStartOffset == null) {
+            flightStartOffset = ClientView.offset();
             var id = client.player.getUUID();
             client.getSingleplayerServer().execute(() -> {
                 var player = client.getSingleplayerServer().getPlayerList().getPlayer(id);
@@ -73,21 +75,25 @@ public final class NaturalChunkLoadingRegression {
                 player.onUpdateAbilities();
             });
         }
-        if (flight) {
-            client.player.setYRot(-45); client.player.setXRot(-15);
-            client.options.keyUp.setDown(true);
-            client.options.keyJump.setDown(client.player.getY() < 160);
+        if (flightStartOffset != null) {
+            crossed |= !ClientView.offset().equals(flightStartOffset);
+            if (serverTicks < 1400) {
+                client.player.setYRot(-45); client.player.setXRot(-15);
+                client.options.keyUp.setDown(true);
+                client.options.keyJump.setDown(client.player.getY() < 160);
+            }
         }
         if (serverTicks >= 1400) {
             client.options.keyUp.setDown(false); client.options.keyJump.setDown(false);
             if (serverTicks < 1460) return;
+            if (Topology.bounds(client.level) == null) throw new AssertionError("Wrapping disabled");
+            if (!crossed) throw new AssertionError("NATURAL CHUNKS FAIL: flight did not cross a seam");
             var missing = ClientChunkLoadingRegression.missing(client);
             if (!missing.isEmpty()) {
                 if (serverTicks > 1800) throw new AssertionError("Natural world missing chunks: " + missing);
                 return;
             }
             completed = true;
-            if (Topology.bounds(client.level) == null) throw new AssertionError("Wrapping disabled");
             Screenshot.grab(client.gameDirectory, "natural-chunks.png", client.getMainRenderTarget(), message -> {});
             BorderWarp.LOGGER.info("NATURAL CHUNKS COMPLETE PASS: missing=[], serverTicks={}, player={}, offset={}",
                     serverTicks, client.player.position(), ClientView.offset());

@@ -21,14 +21,8 @@ public abstract class ChunkMapMixin {
     @Shadow @Final private Int2ObjectMap<?> entityMap;
 
     @Inject(method = "updatePlayerStatus", at = @At("TAIL"))
-    private void borderwarp$queueOppositeChunks(ServerPlayer player, boolean track, CallbackInfo ci) {
-        // updatePlayerStatus 只负责加入/移除玩家；后续移动由 updateChunkTracking 驱动。
-        if (track) MirrorChunks.queue(player); else MirrorChunks.forget(player);
-    }
-
-    @Inject(method = "updateChunkTracking", at = @At("TAIL"))
-    private void borderwarp$updateOppositeChunks(ServerPlayer player, CallbackInfo ci) {
-        MirrorChunks.queue(player);
+    private void borderwarp$forgetView(ServerPlayer player, boolean track, CallbackInfo ci) {
+        if (!track) MirrorChunks.forget(player);
     }
 
     @Inject(method = "save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z", at = @At("HEAD"), cancellable = true)

@@ -1,0 +1,27 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.zinzinc.borderwarp.mixin.compat",
+  "plugin": "com.zinzinc.borderwarp.compat.CompatibilityMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "sable.SableLevelAcceleratorMixin",
+    "sable.SableAssemblyMixin",
+    "sable.SablePhysicsMixin",
+    "sable.SableRapierPipelineMixin",
+    "sable.SableRapierConstraintMixin",
+    "sable.SablePhysicsTicketsMixin",
+    "sable.SableGizmoMixin",
+    "sable.SableTrackingMixin",
+    "simulated.PhysicsStaffDragMixin"
+  ],
+  "client": [
+    "sable.SableClientSubLevelMixin",
+    "sable.SableInterpolatorMixin",
+    "voxy.VoxyWorldIdentifierMixin",
+    "voxy.VoxyNetworkMixin",
+    "voxy.VoxyCapabilitiesMixin",
+    "voxy.VoxyDistantGenerationMixin",
+    "voxy.VoxyIngestMixin"
+  ]
+}

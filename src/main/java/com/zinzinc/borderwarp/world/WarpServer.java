@@ -3,6 +3,7 @@ package com.zinzinc.borderwarp.world;
 import com.zinzinc.borderwarp.BorderWarp;
 import com.zinzinc.borderwarp.BoundaryConfig;
 import com.zinzinc.borderwarp.Topology;
+import com.zinzinc.borderwarp.compat.SableCoordinates;
 import com.zinzinc.borderwarp.network.TopologyPayload;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -23,6 +24,10 @@ public final class WarpServer {
     public void starting(ServerAboutToStartEvent event) {
         Topology.setServer(Topology.Settings.DISABLED);
         if (!BoundaryConfig.ENABLE_CHUNK_WRAPPING.get()) return;
+        if (!SableCoordinates.canWrapWorld()) {
+            BorderWarp.LOGGER.warn("BorderWarp world wrapping is disabled because Sable plot coordinates could not be safely isolated");
+            return;
+        }
         // Fail startup on invalid topology rather than modifying an existing save under unintended bounds.
         int half = BoundaryConfig.BOUNDARY_HALF_SIZE.get();
         WrapBounds bounds = new WrapBounds(-half, half, -half, half);

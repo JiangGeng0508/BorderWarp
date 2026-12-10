@@ -1,6 +1,7 @@
 package com.zinzinc.borderwarp.test;
 
 import com.zinzinc.borderwarp.Topology;
+import com.zinzinc.borderwarp.compat.SableCoordinates;
 import com.zinzinc.borderwarp.world.WrapBounds;
 import java.util.List;
 import java.util.Set;
@@ -9,7 +10,6 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -35,9 +35,9 @@ public final class SableAssemblyTests {
 
     @GameTest(template = "empty")
     public static void assembledBlocksStayInPlot(GameTestHelper helper) throws ReflectiveOperationException {
-        if (!ModList.get().isLoaded("sable")) {
-            if (Boolean.getBoolean("borderwarp.requireSableTest")) throw new AssertionError("Required Sable mod is missing");
-            com.zinzinc.borderwarp.BorderWarp.LOGGER.info("SABLE ASSEMBLY SKIP: Sable is not installed");
+        if (!SableCoordinates.available()) {
+            helper.assertTrue(!Boolean.getBoolean("borderwarp.requireSableTest"), "Supported Sable integration is unavailable");
+            com.zinzinc.borderwarp.BorderWarp.LOGGER.info("SABLE ASSEMBLY SKIP: Sable integration is unavailable");
             helper.succeed();
             return;
         }

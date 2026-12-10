@@ -80,6 +80,23 @@ public final class MovementFrames {
         }
     }
 
+    /**
+     * A teleport owns the position packet. Publish its explicit shift before the packet and
+     * take its destination as the baseline of any enclosing movement validation.
+     */
+    public static boolean positionTeleported(ServerPlayer player, int dx, int dz) {
+        Frame frame = ACTIVE.get();
+        if (frame != null && frame.player == player) {
+            frame.notifiedX = player.getX();
+            frame.notifiedZ = player.getZ();
+        }
+        // Login and dimension transfer place the player before adding it to the level.
+        if (!player.isAddedToLevel() || (dx == 0 && dz == 0)) return false;
+        notifyView(player, dx, dz);
+        player.connection.resetPosition();
+        return true;
+    }
+
     private static void notifyView(ServerPlayer player, int dx, int dz) {
         if ((dx == 0 && dz == 0) || player.connection == null) return;
         MirrorChunks.rebase(player, dx, dz);
