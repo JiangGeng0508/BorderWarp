@@ -12,7 +12,7 @@ public final class BoundaryConfig {
                     "必须为 16 的倍数，至少 128；不满足时拒绝启动，不静默舍入。")
             .worldRestart().defineInRange("boundaryHalfSize", 10000, 128, 29_000_000);
     public static final ModConfigSpec.BooleanValue ENABLE_CHUNK_WRAPPING = BUILDER
-            .comment("启用区块发送、逻辑坐标、碰撞和寻路视图的环绕；关闭时整体恢复原版行为。")
+            .comment("仅对创建时选择“环绕世界”的存档生效。控制区块发送、逻辑坐标、碰撞和寻路视图的环绕。")
             .worldRestart().define("enableChunkWrapping", true);
     public static final ModConfigSpec.ConfigValue<List<? extends String>> DIMENSIONS = BUILDER
             .comment("应用环绕的维度。").worldRestart()

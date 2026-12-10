@@ -1,13 +1,11 @@
 {
+  "generator.borderwarp.wrapped": "环绕世界",
   "borderwarp.configuration.title": "BorderWarp 世界环绕",
   "borderwarp.configuration.section.borderwarp.server.toml": "世界拓扑",
   "borderwarp.configuration.section.borderwarp.server.toml.title": "世界拓扑",
-  "borderwarp.configuration.enabled": "启用世界环绕",
+  "borderwarp.configuration.enableChunkWrapping": "在环绕世界中启用环绕",
   "borderwarp.configuration.dimensions": "启用环绕的维度",
-  "borderwarp.configuration.minX": "X 最小值（包含）",
-  "borderwarp.configuration.maxX": "X 最大值（不包含）",
-  "borderwarp.configuration.minZ": "Z 最小值（包含）",
-  "borderwarp.configuration.maxZ": "Z 最大值（不包含）",
+  "borderwarp.configuration.boundaryHalfSize": "环绕边界半边长（格）",
   "borderwarp.configuration.chunksPerTick": "每名玩家每刻的映像区块数",
   "borderwarp.configuration.refreshTicks": "映像刷新间隔（游戏刻）"
 }

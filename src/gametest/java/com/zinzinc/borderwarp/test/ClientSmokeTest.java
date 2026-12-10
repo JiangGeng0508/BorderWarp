@@ -1,6 +1,10 @@
 package com.zinzinc.borderwarp.test;
 
 import com.zinzinc.borderwarp.BorderWarp;
+import com.zinzinc.borderwarp.Topology;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -8,6 +12,8 @@ import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameRules;
@@ -15,8 +21,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.presets.WorldPresets;
-import com.zinzinc.borderwarp.Topology;
+import net.minecraft.world.level.levelgen.presets.WorldPreset;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -47,10 +52,7 @@ public final class ClientSmokeTest {
                         () -> minecraft.setScreen(new TitleScreen()));
                 return;
             }
-            minecraft.createWorldOpenFlows().createFreshLevel("BorderWarp-Smoke-" + System.currentTimeMillis(),
-                    new LevelSettings("BorderWarp Smoke", GameType.CREATIVE, false, natural ? Difficulty.NORMAL : Difficulty.PEACEFUL, true,
-                            new GameRules(), WorldDataConfiguration.DEFAULT), new WorldOptions(natural ? 1837103329070135674L : 42, natural, false),
-                    WorldPresets::createNormalWorldDimensions, new TitleScreen());
+            createWorld(minecraft, BorderWarp.WRAPPED_WORLD, natural);
             return;
         }
         if (natural) { NaturalChunkLoadingRegression.tick(minecraft); return; }
@@ -121,5 +123,23 @@ public final class ClientSmokeTest {
                 phase = 7;
             }
         }
+    }
+
+    static String createWorld(Minecraft minecraft, ResourceKey<WorldPreset> preset, boolean natural) {
+        String folder;
+        try {
+            var world = Files.createTempDirectory(minecraft.getLevelSource().getBaseDir(), "BorderWarp-Smoke-");
+            folder = world.getFileName().toString();
+            if (!natural) {
+                var config = Files.createDirectory(world.resolve("serverconfig"));
+                Files.writeString(config.resolve("borderwarp-server.toml"), "boundaryHalfSize = 128\nenableChunkWrapping = true\n");
+            }
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+        minecraft.createWorldOpenFlows().createFreshLevel(folder,
+                new LevelSettings("BorderWarp Smoke", GameType.CREATIVE, false, natural ? Difficulty.NORMAL : Difficulty.PEACEFUL,
+                        true, new GameRules(), WorldDataConfiguration.DEFAULT),
+                new WorldOptions(natural ? 1837103329070135674L : 42, natural, false),
+                access -> access.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(preset).createWorldDimensions(), new TitleScreen());
+        return folder;
     }
 }

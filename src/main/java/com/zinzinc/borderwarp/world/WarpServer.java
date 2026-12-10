@@ -7,10 +7,12 @@ import com.zinzinc.borderwarp.compat.SableCoordinates;
 import com.zinzinc.borderwarp.network.TopologyPayload;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.dimension.LevelStem;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
@@ -23,7 +25,8 @@ public final class WarpServer {
     @SubscribeEvent
     public void starting(ServerAboutToStartEvent event) {
         Topology.setServer(Topology.Settings.DISABLED);
-        if (!BoundaryConfig.ENABLE_CHUNK_WRAPPING.get()) return;
+        var overworld = event.getServer().registryAccess().registryOrThrow(Registries.LEVEL_STEM).getOrThrow(LevelStem.OVERWORLD);
+        if (!(overworld.generator() instanceof WrappedChunkGenerator) || !BoundaryConfig.ENABLE_CHUNK_WRAPPING.get()) return;
         if (!SableCoordinates.canWrapWorld()) {
             BorderWarp.LOGGER.warn("BorderWarp world wrapping is disabled because Sable plot coordinates could not be safely isolated");
             return;

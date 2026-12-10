@@ -23,7 +23,7 @@
 ## 2. 初始化与会话生命周期
 
 1. `BorderWarp` 注册服务端配置、三个客户端自定义包及 `WarpServer` 事件处理器；网络协议版本为 `4`，不与原传送主路径的旧协议混用。
-2. `WarpServer.starting` 在 SERVER 配置加载后的 `ServerAboutToStartEvent` 校验边界并建立 `Topology.Settings`，早于区块生成和实体激活。禁用时保留默认世界行为。
+2. `WarpServer.starting` 在 `ServerAboutToStartEvent` 读取存档主世界的生成器。只有 `borderwarp:wrapped` 且 SERVER 配置启用环绕时，才会校验边界并建立 `Topology.Settings`，早于区块生成和实体激活。
 3. 玩家登录、重生、切换维度时，服务端发送 `TopologyPayload`；重生和切换维度也清理旧的映像订阅。
 4. `BorderWarpClient` 绑定跨界包处理器，并在每个客户端 tick 前调整远端实体映像。
 5. 客户端登录、重生、退出及 `ClientLevel` 实例变化时重置 `ClientView` 偏移；退出时清理客户端拓扑。玩家退出时清理其服务端视图，服务器停止时清理全部映像状态。

@@ -4,6 +4,7 @@
   "package": "com.zinzinc.borderwarp.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "WorldPresetsMixin",
     "ChunkPacketAccessor",
     "LevelMixin",
     "LevelAccessorMixin",

@@ -6,6 +6,10 @@
 
 ## 坐标和配置
 
+创建世界的「世界类型」列表通过 `minecraft:normal` 标签追加 `borderwarp:wrapped`（环绕世界），首选项仍为原版预设。专服通过 `level-type=borderwarp:wrapped` 选择新存档的类型。
+
+Minecraft 在 `level.dat` 中保存各维度的生成器。环绕预设仅在主世界使用 `WrappedChunkGenerator`，它继承原版噪声生成并使用独立的序列化 ID。服务端在创建任何维度前检查存档中的主世界生成器，只有环绕世界才读取下列拓扑参数。“重新创建”通过同一个生成器识别预设。没有标记的旧存档按普通世界加载。
+
 ```toml
 boundaryHalfSize = 10000
 enableChunkWrapping = true

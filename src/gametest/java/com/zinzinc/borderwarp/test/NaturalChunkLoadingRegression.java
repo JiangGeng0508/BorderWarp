@@ -65,7 +65,9 @@ public final class NaturalChunkLoadingRegression {
             dumpThreads(client);
             throw new AssertionError("Server stopped ticking: " + serverTicks + " ticks; see server-stall-threads.txt");
         }
-        if (client.level == null || client.player == null || client.screen != null) return;
+        if (client.level == null || client.player == null || client.screen != null || !Topology.clientReady()) return;
+        if (Topology.bounds(client.level) == null)
+            throw new AssertionError("Crossing a seam requires a Wrapped World save with wrapping enabled in the overworld");
         if (serverTicks > 200 && flightStartOffset == null) {
             flightStartOffset = ClientView.offset();
             var id = client.player.getUUID();
@@ -86,7 +88,6 @@ public final class NaturalChunkLoadingRegression {
         if (serverTicks >= 1400) {
             client.options.keyUp.setDown(false); client.options.keyJump.setDown(false);
             if (serverTicks < 1460) return;
-            if (Topology.bounds(client.level) == null) throw new AssertionError("Wrapping disabled");
             if (!crossed) throw new AssertionError("NATURAL CHUNKS FAIL: flight did not cross a seam");
             var missing = ClientChunkLoadingRegression.missing(client);
             if (!missing.isEmpty()) {

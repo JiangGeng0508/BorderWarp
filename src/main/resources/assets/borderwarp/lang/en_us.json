@@ -1,13 +1,11 @@
 {
+  "generator.borderwarp.wrapped": "Wrapped World",
   "borderwarp.configuration.title": "BorderWarp",
   "borderwarp.configuration.section.borderwarp.server.toml": "World topology",
   "borderwarp.configuration.section.borderwarp.server.toml.title": "World topology",
-  "borderwarp.configuration.enabled": "Enable world wrapping",
+  "borderwarp.configuration.enableChunkWrapping": "Enable wrapping in Wrapped Worlds",
   "borderwarp.configuration.dimensions": "Wrapped dimensions",
-  "borderwarp.configuration.minX": "Minimum X (inclusive)",
-  "borderwarp.configuration.maxX": "Maximum X (exclusive)",
-  "borderwarp.configuration.minZ": "Minimum Z (inclusive)",
-  "borderwarp.configuration.maxZ": "Maximum Z (exclusive)",
+  "borderwarp.configuration.boundaryHalfSize": "World boundary half-size (blocks)",
   "borderwarp.configuration.chunksPerTick": "Mirror chunks per player per tick",
   "borderwarp.configuration.refreshTicks": "Mirror refresh interval (ticks)"
 }

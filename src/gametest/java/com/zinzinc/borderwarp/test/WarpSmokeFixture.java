@@ -3,7 +3,6 @@ package com.zinzinc.borderwarp.test;
 import com.zinzinc.borderwarp.BorderWarp;
 import com.zinzinc.borderwarp.Topology;
 import com.zinzinc.borderwarp.world.WrapBounds;
-import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
@@ -13,7 +12,6 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** Opt-in fixture for a disposable development world, excluded from the distributable jar. */
@@ -44,19 +42,15 @@ public final class WarpSmokeFixture {
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void configure(ServerAboutToStartEvent event) {
-        if (Boolean.getBoolean("borderwarp.smokeTest") || Boolean.getBoolean("borderwarp.voxySmoke")) {
-            Topology.setServer(new Topology.Settings(new WrapBounds(-128, 128, -128, 128),
-                    Set.of(net.minecraft.world.level.Level.OVERWORLD.location())));
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!Boolean.getBoolean("borderwarp.smokeTest") && !Boolean.getBoolean("borderwarp.voxySmoke")) return;
         if (Boolean.getBoolean("borderwarp.sableAssemblyTest")) return;
-        subject = (ServerPlayer) event.getEntity();
-        var level = subject.serverLevel();
+        var player = (ServerPlayer) event.getEntity();
+        var level = player.serverLevel();
+        if (Topology.bounds(level) == null && Boolean.getBoolean("borderwarp.voxySmoke")) return;
+        if (!new WrapBounds(-128, 128, -128, 128).equals(Topology.bounds(level)))
+            throw new AssertionError("Smoke world must load its wrapped preset and per-save bounds");
+        subject = player;
         for (int x = 112; x < 144; x++) for (int z = -8; z <= 8; z++) {
             for (int y = 151; y <= 156; y++) level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
             level.setBlock(new BlockPos(x, 150, z),

@@ -18,6 +18,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.level.storage.LevelResource;
 
 /** 真正加载 NeoVoxy/Sodium 的独立回归；通过反射避免把它们变成发布依赖。 */
 final class VoxyCompatibilitySmoke {
@@ -25,6 +27,7 @@ final class VoxyCompatibilitySmoke {
     private static Object engine;
     private static LevelChunk imageChunk;
     private static ViewOffset beforeCrossing;
+    private static String wrappedSave, normalSave;
     private static final BlockPos PROBE = new BlockPos(129, 150, 0);
     private static final AtomicBoolean GENERATOR_CHECKED = new AtomicBoolean();
     private static final AtomicReference<Throwable> SERVER_FAILURE = new AtomicReference<>();
@@ -35,14 +38,17 @@ final class VoxyCompatibilitySmoke {
                     + ", player=" + minecraft.player.position() + ", offset=" + ClientView.offset()
                     + ", block=" + minecraft.level.getBlockState(PROBE) + ", voxel=" + (engine == null ? null : voxel(PROBE)));
             if (SERVER_FAILURE.get() != null) throw new AssertionError("Voxy server probe failed", SERVER_FAILURE.get());
-            if (Topology.bounds(minecraft.level) == null) return;
+            if (!Topology.clientReady()) return;
+            if (phase >= 5) {
+                checkSaveSelection(minecraft);
+                return;
+            }
+            require(Topology.bounds(minecraft.level) != null, "selected wrapped preset activates on login");
             if (phase == 0) {
                 if (ticks < 100 || minecraft.player.getY() < 150 || !minecraft.level.getBlockState(PROBE).is(Blocks.LIME_CONCRETE)) return;
                 engine = engine(minecraft);
                 if (engine == null) return;
-                var id = Class.forName("me.cortex.voxy.commonImpl.WorldIdentifier").getMethod("of", Level.class).invoke(null, minecraft.level);
-                String store = (String) id.getClass().getMethod("getWorldId").invoke(id);
-                require(store.contains("_borderwarp_view_v1_-128_128_-128_128"), "isolated topology cache");
+                require(worldId(minecraft).contains("_borderwarp_view_v1_-128_128_-128_128"), "isolated topology cache");
                 require(!(boolean) Class.forName("me.cortex.voxy.client.VoxyClientNetwork").getMethod("isServerAuthoritative").invoke(null), "local ingest mode");
                 imageChunk = minecraft.level.getChunkSource().getChunk(8, 0, false);
                 if (!(boolean) Class.forName("me.cortex.voxy.common.world.service.VoxelIngestService")
@@ -96,6 +102,17 @@ final class VoxyCompatibilitySmoke {
                 next();
             } else if (phase == 4) {
                 if (!minecraft.level.getBlockState(PROBE).is(Blocks.GOLD_BLOCK) || !voxel(PROBE).is(Blocks.GOLD_BLOCK)) return;
+                // Released 0.2.20 jars can also run the baseline smoke. New builds must activate the
+                // topology-specific cache and actually reuse a conversion during normal chunk ingestion.
+                try {
+                    Object cache = engine.getClass().getField("ingestCache").get(engine);
+                    require(cache != null, "wrapped engine opts in to terrain reuse");
+                    long hits = (long) cache.getClass().getMethod("hits").invoke(cache);
+                    require(hits > 0, "real chunk ingestion reused an existing voxelization");
+                    BorderWarp.LOGGER.info("VOXY SMOKE PASS: {} section conversions reused", hits);
+                } catch (NoSuchFieldException legacy) {
+                    BorderWarp.LOGGER.info("VOXY SMOKE: installed NeoVoxy predates section reuse");
+                }
                 // 重复遍历同一个包，不得累积偏移；这里的区块数据属于视图，包头故意用服务端真实坐标。
                 var real = new BlockPos(-127, 150, 0);
                 var packet = new ClientboundSectionBlocksUpdatePacket(SectionPos.of(real),
@@ -104,11 +121,46 @@ final class VoxyCompatibilitySmoke {
                 for (int i = 0; i < 2; i++) packet.runUpdates((pos, state) -> require(pos.equals(PROBE), "all client packet consumers map exactly once"));
                 Screenshot.grab(minecraft.gameDirectory, "voxy-after-wrap.png", minecraft.getMainRenderTarget(), message -> {});
                 BorderWarp.LOGGER.info("VOXY SMOKE PASS: bulk packet updated view chunk AND LoD voxel; server coordinates unchanged");
-                BorderWarp.LOGGER.info("VOXY SMOKE COMPLETE: all checks passed");
+                wrappedSave = minecraft.getSingleplayerServer().getWorldPath(LevelResource.ROOT).normalize().getFileName().toString();
                 next();
-                minecraft.stop();
+                engine = null;
+                imageChunk = null;
+                disconnect(minecraft);
+                normalSave = ClientSmokeTest.createWorld(minecraft, WorldPresets.NORMAL, false);
             }
         } catch (ReflectiveOperationException error) { throw new AssertionError("Voxy smoke reflection failed", error); }
+    }
+
+    private static void checkSaveSelection(Minecraft minecraft) throws ReflectiveOperationException {
+        boolean wrapped = phase == 7;
+        require((Topology.bounds(minecraft.level) != null) == wrapped, "client topology must follow the current save");
+        require((Topology.bounds(minecraft.getSingleplayerServer().overworld()) != null) == wrapped, "server topology must follow the current save");
+        var currentEngine = engine(minecraft);
+        if (currentEngine == null) return;
+        require(worldId(minecraft).contains("_borderwarp_view_v1_") == wrapped, "only wrapped saves use a view database");
+        try {
+            var cache = currentEngine.getClass().getField("ingestCache").get(currentEngine);
+            require((cache != null) == wrapped, "only wrapped saves allocate the section reuse cache");
+        } catch (NoSuchFieldException legacy) { /* Released NeoVoxy builds predate the cache. */ }
+        if (wrapped) {
+            BorderWarp.LOGGER.info("VOXY SMOKE COMPLETE: normal and wrapped saves retained their topology and cache mode after reopening");
+            minecraft.stop();
+        } else {
+            var folder = phase == 5 ? normalSave : wrappedSave;
+            next();
+            disconnect(minecraft);
+            minecraft.createWorldOpenFlows().openWorld(folder, () -> { throw new AssertionError("Failed to reopen " + folder); });
+        }
+    }
+
+    private static void disconnect(Minecraft minecraft) {
+        minecraft.level.disconnect();
+        minecraft.disconnect();
+    }
+
+    private static String worldId(Minecraft minecraft) throws ReflectiveOperationException {
+        var id = Class.forName("me.cortex.voxy.commonImpl.WorldIdentifier").getMethod("of", Level.class).invoke(null, minecraft.level);
+        return (String) id.getClass().getMethod("getWorldId").invoke(id);
     }
 
     private static Object engine(Minecraft minecraft) throws ReflectiveOperationException {

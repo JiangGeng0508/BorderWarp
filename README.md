@@ -2,11 +2,15 @@
 
 Minecraft **1.21.1 / NeoForge 21.1.268 / Java 25** 的独立世界环绕 mod，无额外前置。当前是可运行的开发原型。
 
-X、Z 两个方向首尾相接，Y 保持不变：世界在拓扑上是二维环面，画面仍是平直的 Minecraft 世界。跨过东边回到西边，跨过南边回到北边，四个角也能同时环绕。边界外发送对侧真实区块的客户端映像，包含方块、群系、光照和方块实体，使用原版区块渲染。
+选择环绕世界后，X、Z 两个方向首尾相接，Y 保持不变。世界在拓扑上是二维环面，画面仍是平直的 Minecraft 世界。跨过东边回到西边，跨过南边回到北边，四个角也能同时环绕。边界外发送对侧真实区块的客户端映像，包含方块、群系、光照和方块实体，使用原版区块渲染。
 
 ## 安装与配置
 
 客户端和服务端均须安装相同版本。单人游戏也可使用。将 `build/libs/borderwarp-1.0.0.jar` 放入 `mods`。
+
+单人游戏在 **创建新的世界 → 世界 → 世界类型** 中选择 **环绕世界**。专用服务器在创建新存档前，于 `server.properties` 中设置 `level-type=borderwarp:wrapped`。世界类型随存档保存，重开和“重新创建”都能识别它。
+
+默认世界类型仍是原版普通世界。普通世界使用原有坐标和 Voxy 缓存。旧版本仅凭全局配置启用过环绕的存档没有世界类型标记，升级后也按普通世界打开。
 
 首次启动世界后生成 `config/borderwarp-server.toml`。本项目使用的 NeoForge 版本还支持在 `<世界目录>/serverconfig/borderwarp-server.toml` 放置该文件，覆盖实例配置。单人世界目录是 `saves/<世界名>`；专用服务器默认是 `world`。客户端从服务器接收边界，不以本机配置决定拓扑。
 
@@ -21,8 +25,8 @@ refreshTicks = 100
 - 范围为 **最小值包含、最大值不包含**。默认实际区域为 `[-10000, 10000) × [-10000, 10000)`，长宽各 20000 方块。
 - `boundaryHalfSize` 必须是 16 的倍数，至少 128。底层 `WrapBounds` 仍支持偏移矩形，服务端配置统一使用居中正方形。
 - `dimensions` 可加入其它原版或模组维度的完整 ID；未列出的维度保留正常行为。各启用维度使用同一组范围，不自动按下界比例缩放。
-- `enableChunkWrapping`、范围和维度列表在世界启动时固定，修改后须重启世界/服务器。配置不合法时启动失败并给出原因。关闭开关会同时关闭逻辑归一、镜像发送、方块碰撞和寻路视图。
-- 旧的 `enabled/minX/maxX/minZ/maxZ` 配置不再读取；升级旧测试世界时须显式转换成等价半边长，偏移矩形配置需要自行适配。
+- `enableChunkWrapping` 是环绕世界的总开关。范围和维度列表在该世界启动时读取，修改后须重启。关闭开关会暂停逻辑归一、镜像发送、方块碰撞和寻路视图，恢复开关后仍使用存档原先选择的世界类型。
+- 在环绕世界沿用旧测试配置的居中边界时，将原来的 `minX/maxX/minZ/maxZ` 换算成 `boundaryHalfSize`。偏移矩形配置需要自行适配。
 - 修改范围会改变坐标之间的对应关系，不会搬迁已有建筑，也不会重新生成既有地形。
 - `chunksPerTick` 限制每名玩家每刻新请求的区块数及发送的完整映像数。每个维度最多同时等待 64 个新区块生成任务。
 - 镜像来源加载失败时退避重试。视距、所在区块或显示坐标系变化时重新计算订阅。
@@ -34,7 +38,7 @@ refreshTicks = 100
 
 服务端只以真实区块作为游戏数据源；客户端映像不保存为另一份地形。已加入世界的实体在 `Entity.setPosRaw` 写入路径立即归一，普通新实体在注册前归一。主路径不调用实体传送、不改 WorldBorder；tick 末尾仅保留带警告的静默写入兜底。生成阶段的临时生物保留生成局部坐标，避免访问生成邻域之外的区块。基础挖掘/使用方块的请求转换到真实坐标，原有距离校验保留并改为环面距离。
 
-实体追踪使用最短环面距离，客户端将远端实体放到距离玩家最近的周期映像。客户端维护连续的显示坐标，在网络边界转换玩家、区块、光照、方块事件和实体坐标。跨界只更新显示偏移量，复用同一批区块、光照和渲染网格；服务端延续已有区块订阅，避免跨界集中重发。生物切换周期映像时，其当前位置、历史位置与插值目标一起平移，不在每一步插值中重新取模。载具及其乘客同样保持连续显示坐标。内部采用事件、小范围 Mixin、原版区块包和原版渲染，不替换存档格式、区块生成器或整个世界渲染器。
+实体追踪使用最短环面距离，客户端将远端实体放到距离玩家最近的周期映像。客户端维护连续的显示坐标，在网络边界转换玩家、区块、光照、方块事件和实体坐标。跨界只更新显示偏移量，复用同一批区块、光照和渲染网格；服务端延续已有区块订阅，避免跨界集中重发。生物切换周期映像时，其当前位置、历史位置与插值目标一起平移，不在每一步插值中重新取模。载具及其乘客同样保持连续显示坐标。环绕预设沿用原版噪声地形、群系和区块格式，主世界的生成器 ID 为 `borderwarp:wrapped`，打开此类存档需要安装 BorderWarp。
 
 这还不是“所有系统都完整周期化”的正式版本，兼容性边界如下：
 
@@ -67,7 +71,7 @@ Sable 的子世界方块存放在同一 `Level` 的专用坐标区域。BorderWa
 .\gradlew.bat runClient
 ```
 
-`build` 运行纯坐标测试；`runGameTestServer -PwithGameTests` 在真实服务端验证跨界读写、方块实体坐标、计划刻、乘客状态、交互距离和网络包。测试代码及测试结构位于单独的 `gametest` source set，不进入发布 jar。GameTest 默认在随机世界坐标生成结构，因此测试仅在同步断言期间启用各自的局部拓扑。
+`build` 运行坐标和缓存命名测试。`runGameTestServer -PwithGameTests` 在真实服务端验证世界类型列表、专服预设选择、存档编解码，以及跨界读写、方块实体坐标、计划刻、乘客状态、交互距离和网络包。测试代码及测试结构位于单独的 `gametest` source set，不进入发布 jar。GameTest 默认在随机世界坐标生成结构，因此测试仅在同步断言期间启用各自的局部拓扑。
 
 Sable 2.0.6 的真实组装回归可运行 `./gradlew.bat runGameTestServer '-PsableJar=实际的Sable模组路径.jar'`，验证边界外组装后的方块、箱子物品、地块计划刻，以及真实区块与原版边界外区块的隔离。客户端回归运行 `./gradlew.bat runClient -PsmokeTest -PsableAssemblyTest`，需先将 Sable 放入 `run-smoke-client/mods`。它验证真实组装与子世界追踪、客户端方块和箱子到达，以及三个显示偏移下的单方块和区段更新。成功标记为 `SABLE ASSEMBLY COMPLETE PASS`，截图为 `run-smoke-client/screenshots/sable-assembly.png`。
 
@@ -90,9 +94,11 @@ Sable 2.0.6 的真实组装回归可运行 `./gradlew.bat runGameTestServer '-Ps
 
 区块加载专项回归使用 `.\gradlew.bat runClient -PsmokeTest -PchunkLoadingTest`，在独立的 `run-chunk-smoke` 目录中创建一次性世界。将需要联调的模组放入该目录的 `mods`。测试覆盖 4 和 12 区块视距下四边、四角的跨界前后共 32 个完整视野，随后正反向持续按键斜飞，每个轴至少移动 409.6 格并跨越两条相邻边界；安装 Sodium 时还检查其实际渲染就绪集合，避免把“区块对象存在但不渲染”误判为成功。完成标记为 `CHUNKS COMPLETE PASS`。卸载包在客户端入口统一转换到显示坐标，让原版缓存、光照队列及 Sodium 的卸载回调使用同一坐标；过期的可见区块卸载会在这些回调之前拦截。
 
-普通出生流程回归可执行 `./gradlew.bat runClient -PnaturalChunkTest`，使用独立的 `run-natural-chunks` 目录。将联调模组及配置放入该目录的 `mods`、`config`；它保留普通难度、自然刷怪和结构生成，不预建平台或传送玩家。也可用 `-PnaturalWorld=<存档目录名>` 打开该测试目录 `saves` 下的存档副本，用 `-PnaturalRunDir=<目录>` 切换隔离实例。测试持续监测服务端 tick，飞行跨界后核对完整视野及 Sodium 渲染就绪状态，通过标记为 `NATURAL CHUNKS COMPLETE PASS: missing=[]`。服务端超过 15 秒不推进时保存 `server-stall-threads.txt` 并终止测试进程；请只使用可丢弃的副本。
+普通出生流程回归可执行 `./gradlew.bat runClient -PnaturalChunkTest`，使用独立的 `run-natural-chunks` 目录。将联调模组及配置放入该目录的 `mods`、`config`；它保留普通难度、自然刷怪和结构生成，不预建平台或传送玩家。也可用 `-PnaturalWorld=<存档目录名>` 打开该测试目录 `saves` 下的环绕世界副本，用 `-PnaturalRunDir=<目录>` 切换隔离实例。测试持续监测服务端 tick，飞行跨界后核对完整视野及 Sodium 渲染就绪状态，通过标记为 `NATURAL CHUNKS COMPLETE PASS: missing=[]`。服务端超过 15 秒不推进时保存 `server-stall-threads.txt` 并终止测试进程；请只使用可丢弃的副本。
 
-Voxy 0.2.20-beta 在环绕维度使用客户端显示区块生成 LoD，按世界和边界配置隔离缓存，并暂停真实坐标的服务端 LoD 同步、远处实体代理和后台区块生成。使用 `./gradlew.bat runClient -PvoxySmoke '-PvoxyJar=<Voxy jar 路径>' '-PsodiumJar=<Sodium jar 路径>'` 在 `run-voxy-smoke` 以 4 区块视距验证缓存隔离、跨界后复用 LoD 引擎和区块，以及批量方块更新。成功标记为 `VOXY SMOKE COMPLETE`。
+Voxy 0.2.20-beta 在环绕维度使用客户端显示区块生成 LoD，按世界和边界配置隔离缓存，并暂停真实坐标的服务端 LoD 同步、远处实体代理和后台区块生成。支持区段复用的 NeoVoxy 构建会核对方块状态、群系、天光和方块光。周期映像或刷新包与缓存输入匹配时，可直接将已有体素及四级降采样结果写入当前显示坐标。每个环绕世界最多保留 256 份区段转换结果，默认 RocksDB 存储在关闭世界时保存，下次进入可继续命中。旧 LoD 库可直接使用，复用记录随区段摄取逐步建立。
+
+使用 `./gradlew.bat runClient -PvoxySmoke '-PvoxyJar=<Voxy jar 路径>' '-PsodiumJar=<Sodium jar 路径>'` 在 `run-voxy-smoke` 以 4 区块视距验证缓存隔离、跨界后复用 LoD 引擎和区块，以及批量方块更新。测试还会在同一客户端分别重开普通和环绕存档，检查两端拓扑与 Voxy 数据库。支持区段复用的构建还会检查缓存启用范围并记录实际命中次数。成功标记为 `VOXY SMOKE COMPLETE`。
 
 生成及反序列化实体在 `PersistentEntitySectionManager.addEntityWithoutEvent` 的注册入口归一坐标。不能等到 `Entity.onAddedToLevel` 后再移动：NeoForge 的 `setPosRaw` 会为已注册实体同步加载目标区块，可能在区块 FULL 生成回调里形成循环等待。和平难度的平台烟雾测试不能替代普通出生和实体生成流程。
 

@@ -166,6 +166,7 @@ public final class MirrorChunks {
     }
 
     public static void tick(MinecraftServer server) {
+        if (Topology.server().bounds() == null && VIEWS.isEmpty() && SOURCES.isEmpty()) return;
         Map<ServerLevel, LongSet> wantedSources = new IdentityHashMap<>();
         Set<UUID> online = new HashSet<>();
         int budget = BoundaryConfig.CHUNKS_PER_TICK.get();

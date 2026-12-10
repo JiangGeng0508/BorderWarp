@@ -20,22 +20,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 
 @GameTestHolder("borderwarp")
 @PrefixGameTestTemplate(false)
-@EventBusSubscriber(modid = "borderwarp")
 public final class WarpGameTests {
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void isolateTestWorld(ServerAboutToStartEvent event) {
-        // Vanilla deliberately places test structures at random world coordinates.
-        // Each test enables its own topology only during its synchronous assertions.
-        if (Boolean.getBoolean("neoforge.gameTestServer")) Topology.setServer(Topology.Settings.DISABLED);
-    }
-
     private static void withBounds(GameTestHelper helper, Consumer<WrapBounds> test) {
         var previous = Topology.server();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO);
